@@ -1,6 +1,39 @@
 # ammusic-go
 
+[![ci](https://github.com/AMNB905/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/AMNB905/Nova/actions/workflows/ci.yml)
+
 PHP/Node 版 AMmusic 后端的高并发 Go 重写版。HTTP 路径、参数、返回结构保持兼容（含可选的 `/Music` 部署前缀）。
+
+- 入口：`cmd/ammusic`（服务）、`cmd/amconfig`（从旧 PHP 目录生成配置）
+- 产物：单二进制，静态资源与后台页面用 `go:embed` 打进可执行文件
+- 目标环境：2 核 / 2 GB 单实例，默认内存预算 768 MiB
+
+## 仓库结构
+
+```text
+cmd/
+  ammusic/          服务入口（版本注入、信号处理）
+  amconfig/         旧 PHP 配置迁移工具
+internal/
+  accounts/         账户、云库、好友、聊天、历史
+  app/              路由装配与中间件链
+  cache/            Redis / 内存 KV 抽象
+  config/           配置加载与环境变量覆盖
+  cookie/           Cookie 存取（Redis 覆盖 > 文件 > config）
+  deps/             MySQL / Redis / ffmpeg 依赖探测
+  httpx/            统一响应、请求体限制、错误码
+  monitor/          进程指标与请求延迟采样
+  rooms/            一起听（MySQL + 房间队列）
+  security/         设备票据、HMAC 签名、限流与风控
+  source/           各音源：qq wy qs bd sy xk sv
+  system/           公告、更新、Cookie 管理、管理/性能面板
+  upload/           上传与转码
+  upstream/         池化上游 HTTP 客户端
+data/               静态资源与运行数据（凭据目录已 ignore）
+docs/               部署与对接文档
+scripts/            开发期辅助脚本
+build.ps1           标准构建脚本（vet + test + 版本注入）
+```
 
 ## 组成
 
@@ -27,9 +60,28 @@ PHP/Node 版 AMmusic 后端的高并发 Go 重写版。HTTP 路径、参数、�
 
 ## 构建
 
-```bash
-go build -o ammusic ./cmd/ammusic
+本地标准构建（Windows，含 `go vet`、`go test` 与版本注入）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+# 产物：dist\ammusic.exe、dist\VERSION.txt
 ```
+
+跨平台手动构建：
+
+```bash
+CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-s -w -X main.version=$(date +%Y%m%d-%H%M)" \
+  -o dist/ammusic ./cmd/ammusic
+```
+
+启动时首行日志会打印版本，便于核对线上跑的是哪一次构建：
+
+```text
+level=INFO msg="ammusic starting" version=20261205-0306-bbfbd5a
+```
+
+完整的构建、发版、回滚流程见 [docs/deploy.md](docs/deploy.md)。CI（GitHub Actions）会跑 `gofmt`、`go vet`、`go test` 与一次完整构建。
 
 静态资源已放在 `data/`（QQ 播放器页面、xk 快照、Accounts 头像/语音、guide、Musiccard 等）。
 

@@ -1,15 +1,29 @@
-/config.json
+# 构建产物
+/dist/
 /ammusic
 /ammusic.exe
+*.exe.bak*
+*.bak
+/act-body.json
+
+# 运行时配置与凭据（只保留 config.example.json）
+/config.json
+/config.local.json
 /data/cookies/
 /data/bodian/
 /data/qishui/
 /data/uploads/
 /data/voice/
-/data/xk/cache/
 /data/accounts/avatars/
 /data/accounts/voice/
-*.log
+/data/xk/cache/
 /data/xk/authors/
-/dist/
 
+# 日志
+*.log
+
+# 编辑器与系统文件
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
