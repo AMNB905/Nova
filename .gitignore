@@ -1,0 +1,15 @@
+/config.json
+/ammusic
+/ammusic.exe
+/data/cookies/
+/data/bodian/
+/data/qishui/
+/data/uploads/
+/data/voice/
+/data/xk/cache/
+/data/accounts/avatars/
+/data/accounts/voice/
+*.log
+/data/xk/authors/
+/dist/
+

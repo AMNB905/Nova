@@ -1,0 +1,1015 @@
+{
+    "generated": "2026-12-04T17:57:03+08:00",
+    "stats": {
+        "authors": 158,
+        "categories": 11,
+        "total_all": 15
+    },
+    "categories": [
+        {
+            "name": "首页",
+            "count": 4724,
+            "color": ""
+        },
+        {
+            "name": "推荐",
+            "count": 117,
+            "color": ""
+        },
+        {
+            "name": "最新",
+            "count": 6505,
+            "color": ""
+        },
+        {
+            "name": "2K",
+            "count": 1537,
+            "color": ""
+        },
+        {
+            "name": "景观",
+            "count": 963,
+            "color": ""
+        },
+        {
+            "name": "其它",
+            "count": 397,
+            "color": ""
+        },
+        {
+            "name": "动漫",
+            "count": 2067,
+            "color": ""
+        },
+        {
+            "name": "游戏",
+            "count": 3022,
+            "color": ""
+        },
+        {
+            "name": "MMD",
+            "count": 26,
+            "color": ""
+        },
+        {
+            "name": "OLED",
+            "count": 34,
+            "color": ""
+        },
+        {
+            "name": "公告",
+            "count": 4,
+            "color": "#ff0000"
+        }
+    ],
+    "authors": [
+        {
+            "name": "李楚",
+            "count": 107,
+            "color": "#ff0000",
+            "longName": "King大公-李楚"
+        },
+        {
+            "name": "网络中断",
+            "count": 137,
+            "color": "#ff0000",
+            "longName": "网络中断丶"
+        },
+        {
+            "name": "清水未萌",
+            "count": 44,
+            "color": "#ff0000",
+            "longName": "清水未萌_chinoや"
+        },
+        {
+            "name": "Ieno伊诺",
+            "count": 25,
+            "color": "#ff0000",
+            "longName": "Ieno伊诺_Official"
+        },
+        {
+            "name": "Qeesimy",
+            "count": 16,
+            "color": "#ff0000",
+            "longName": "Qeesimy"
+        },
+        {
+            "name": "吾秀的丫批",
+            "count": 7,
+            "color": "",
+            "longName": "吾秀的丫批"
+        },
+        {
+            "name": "桜久远",
+            "count": 97,
+            "color": "",
+            "longName": "桜久远"
+        },
+        {
+            "name": "Stream海豹",
+            "count": 11,
+            "color": "",
+            "longName": "Stream海豹"
+        },
+        {
+            "name": "狗柴啊",
+            "count": 10,
+            "color": "",
+            "longName": "狗柴啊QAQ"
+        },
+        {
+            "name": "-夜莺Night",
+            "count": 134,
+            "color": "",
+            "longName": "-夜莺Night"
+        },
+        {
+            "name": "TNT520",
+            "count": 41,
+            "color": "",
+            "longName": "TNT520lllllll"
+        },
+        {
+            "name": "雀德Qukito",
+            "count": 74,
+            "color": "",
+            "longName": "雀德Qukito"
+        },
+        {
+            "name": "国欠彩音",
+            "count": 17,
+            "color": "",
+            "longName": "国欠彩音"
+        },
+        {
+            "name": "Si-Stalker",
+            "count": 83,
+            "color": "",
+            "longName": "Silicon-Stalker"
+        },
+        {
+            "name": "界邮箱",
+            "count": 28,
+            "color": "",
+            "longName": "界邮箱"
+        },
+        {
+            "name": "繁杂若梦",
+            "count": 68,
+            "color": "",
+            "longName": "繁杂若梦惜流年"
+        },
+        {
+            "name": "乜许丶未来",
+            "count": 34,
+            "color": "",
+            "longName": "乜许丶未来"
+        },
+        {
+            "name": "光影",
+            "count": 19,
+            "color": "",
+            "longName": "光影学艺不精"
+        },
+        {
+            "name": "竹语zy",
+            "count": 81,
+            "color": "",
+            "longName": "竹语zy"
+        },
+        {
+            "name": "CRO_AC",
+            "count": 17,
+            "color": "",
+            "longName": "CRO_AC"
+        },
+        {
+            "name": "岚羽Layend",
+            "count": 21,
+            "color": "",
+            "longName": "岚羽Layend"
+        },
+        {
+            "name": "自贡芒果",
+            "count": 88,
+            "color": "",
+            "longName": "自贡芒果AyaCerberus"
+        },
+        {
+            "name": "鬼切",
+            "count": 23,
+            "color": "",
+            "longName": "DcC-鬼切"
+        },
+        {
+            "name": "裂冰之爪",
+            "count": 16,
+            "color": "",
+            "longName": "裂冰之爪"
+        },
+        {
+            "name": "稚忻",
+            "count": 65,
+            "color": "",
+            "longName": "稚忻闪烁机"
+        },
+        {
+            "name": "疯响响",
+            "count": 27,
+            "color": "",
+            "longName": "疯响响"
+        },
+        {
+            "name": "葱小田",
+            "count": 26,
+            "color": "",
+            "longName": "葱小田"
+        },
+        {
+            "name": "box_dark",
+            "count": 73,
+            "color": "",
+            "longName": "box_dark"
+        },
+        {
+            "name": "阿瓜-Z",
+            "count": 11,
+            "color": "",
+            "longName": "阿瓜-Z"
+        },
+        {
+            "name": "匿形隐人",
+            "count": 145,
+            "color": "",
+            "longName": "匿形隐人"
+        },
+        {
+            "name": "QAQ空白",
+            "count": 94,
+            "color": "",
+            "longName": "QAQ空白"
+        },
+        {
+            "name": "Hope麻匪",
+            "count": 56,
+            "color": "",
+            "longName": "Hope麻匪"
+        },
+        {
+            "name": "绫田Ayata",
+            "count": 26,
+            "color": "",
+            "longName": "绫田Ayata"
+        },
+        {
+            "name": "野咕咕古",
+            "count": 14,
+            "color": "",
+            "longName": "野咕咕古古古古"
+        },
+        {
+            "name": "舆妳同行",
+            "count": 29,
+            "color": "",
+            "longName": "終會舆妳同行"
+        },
+        {
+            "name": "君臨",
+            "count": 128,
+            "color": "",
+            "longName": "君臨天下LEE"
+        },
+        {
+            "name": "凌音天羽",
+            "count": 38,
+            "color": "",
+            "longName": "凌音天羽"
+        },
+        {
+            "name": "麻辣香锅",
+            "count": 17,
+            "color": "",
+            "longName": "四川麻辣香锅锅"
+        },
+        {
+            "name": "幻化城凨",
+            "count": 64,
+            "color": "",
+            "longName": "幻化城凨"
+        },
+        {
+            "name": "Sarara",
+            "count": 20,
+            "color": "",
+            "longName": "-Sarara-"
+        },
+        {
+            "name": "灰发伊蕾娜",
+            "count": 19,
+            "color": "",
+            "longName": "灰发的伊蕾娜"
+        },
+        {
+            "name": "_空秋_",
+            "count": 16,
+            "color": "",
+            "longName": "_空秋_"
+        },
+        {
+            "name": "疯帆",
+            "count": 69,
+            "color": "",
+            "longName": "疯帆"
+        },
+        {
+            "name": "汨余っ",
+            "count": 25,
+            "color": "",
+            "longName": "汨余っ若将不及兮"
+        },
+        {
+            "name": "雪之下的雪",
+            "count": 19,
+            "color": "",
+            "longName": "雪之下的雪z"
+        },
+        {
+            "name": "w糖果罐w",
+            "count": 18,
+            "color": "",
+            "longName": "w糖果罐w"
+        },
+        {
+            "name": "花落树相陪",
+            "count": 13,
+            "color": "",
+            "longName": "花落树相陪"
+        },
+        {
+            "name": "花田刨土",
+            "count": 45,
+            "color": "",
+            "longName": "花田刨土的幽香"
+        },
+        {
+            "name": "朝忆z",
+            "count": 38,
+            "color": "",
+            "longName": "朝忆z"
+        },
+        {
+            "name": "根瘤菌",
+            "count": 27,
+            "color": "",
+            "longName": "根瘤菌rkzj"
+        },
+        {
+            "name": "枯屿-",
+            "count": 49,
+            "color": "",
+            "longName": "枯屿-"
+        },
+        {
+            "name": "白色凛风",
+            "count": 24,
+            "color": "",
+            "longName": "白色凛风"
+        },
+        {
+            "name": "风易微凉",
+            "count": 35,
+            "color": "",
+            "longName": "风易微凉"
+        },
+        {
+            "name": "剑鬼_芽衣",
+            "count": 176,
+            "color": "",
+            "longName": "剑鬼_芽衣"
+        },
+        {
+            "name": "Dr心-M",
+            "count": 22,
+            "color": "",
+            "longName": "Dr心-M"
+        },
+        {
+            "name": "ucr酱",
+            "count": 47,
+            "color": "",
+            "longName": "ucr酱"
+        },
+        {
+            "name": "樾翎枫",
+            "count": 61,
+            "color": "",
+            "longName": "樾翎枫"
+        },
+        {
+            "name": "雪鸢_P",
+            "count": 17,
+            "color": "",
+            "longName": "雪鸢_P"
+        },
+        {
+            "name": "Ae小兔几",
+            "count": 48,
+            "color": "",
+            "longName": "Ae小兔几"
+        },
+        {
+            "name": "咕噜噜",
+            "count": 42,
+            "color": "",
+            "longName": "咕哒咕噜噜"
+        },
+        {
+            "name": "烻-ZL",
+            "count": 52,
+            "color": "",
+            "longName": "烻-ZL"
+        },
+        {
+            "name": "Telosma_",
+            "count": 13,
+            "color": "",
+            "longName": "Telosma_"
+        },
+        {
+            "name": "大污师",
+            "count": 75,
+            "color": "",
+            "longName": "大污师DWS"
+        },
+        {
+            "name": "老班長",
+            "count": 66,
+            "color": "",
+            "longName": "老班長"
+        },
+        {
+            "name": "彦羽",
+            "count": 21,
+            "color": "",
+            "longName": "彦羽Plume"
+        },
+        {
+            "name": "灰灰子",
+            "count": 11,
+            "color": "",
+            "longName": "灰灰子不是灰污师"
+        },
+        {
+            "name": "lazty栗子",
+            "count": 10,
+            "color": "",
+            "longName": "lazty栗子"
+        },
+        {
+            "name": "混事的艺术",
+            "count": 12,
+            "color": "",
+            "longName": "混事的艺术"
+        },
+        {
+            "name": "发达的蜗牛",
+            "count": 9,
+            "color": "",
+            "longName": "发达的蜗牛"
+        },
+        {
+            "name": "Christina",
+            "count": 9,
+            "color": "",
+            "longName": "Christina-Chyan"
+        },
+        {
+            "name": "DFS星星",
+            "count": 13,
+            "color": "",
+            "longName": "DFS星星"
+        },
+        {
+            "name": "Dark咕咕",
+            "count": 18,
+            "color": "",
+            "longName": "Dark咕咕"
+        },
+        {
+            "name": "蜗牛柠檬汐",
+            "count": 7,
+            "color": "",
+            "longName": "蜗牛柠檬汐"
+        },
+        {
+            "name": "机智的懒懒",
+            "count": 15,
+            "color": "",
+            "longName": "机智的懒懒"
+        },
+        {
+            "name": "PDBor",
+            "count": 31,
+            "color": "",
+            "longName": "PDBor"
+        },
+        {
+            "name": "小zhen咔",
+            "count": 12,
+            "color": "",
+            "longName": "小zhen咔"
+        },
+        {
+            "name": "SmallYF",
+            "count": 6,
+            "color": "",
+            "longName": "SmallYF-小歪F"
+        },
+        {
+            "name": "益挞子",
+            "count": 7,
+            "color": "",
+            "longName": "益挞子"
+        },
+        {
+            "name": "防刺钢板",
+            "count": 5,
+            "color": "",
+            "longName": "防刺钢板"
+        },
+        {
+            "name": "清岚之暮",
+            "count": 11,
+            "color": "",
+            "longName": "清岚之暮"
+        },
+        {
+            "name": "响君酱",
+            "count": 6,
+            "color": "",
+            "longName": "响君酱"
+        },
+        {
+            "name": "Miiyuu",
+            "count": 7,
+            "color": "",
+            "longName": "Miiyuu_"
+        },
+        {
+            "name": "HMthird",
+            "count": 16,
+            "color": "#787878",
+            "longName": "HMthird"
+        },
+        {
+            "name": "影之音",
+            "count": 13,
+            "color": "#787878",
+            "longName": "Voice-of-Shadow"
+        },
+        {
+            "name": "プリマステラ",
+            "count": 19,
+            "color": "#787878",
+            "longName": "プリマステラ"
+        },
+        {
+            "name": "末城白水",
+            "count": 13,
+            "color": "#787878",
+            "longName": "末城白水"
+        },
+        {
+            "name": "雷姆",
+            "count": 20,
+            "color": "#787878",
+            "longName": "雷姆老婆快动啊"
+        },
+        {
+            "name": "王二狗仔",
+            "count": 18,
+            "color": "#787878",
+            "longName": "王二狗仔"
+        },
+        {
+            "name": "昂喵ゆ",
+            "count": 9,
+            "color": "#787878",
+            "longName": "昂喵ゆ"
+        },
+        {
+            "name": "小夕和小汐",
+            "count": 8,
+            "color": "#787878",
+            "longName": "小夕和小汐"
+        },
+        {
+            "name": "涼宫桜",
+            "count": 16,
+            "color": "#787878",
+            "longName": "涼宫桜"
+        },
+        {
+            "name": "才不是惠痴",
+            "count": 7,
+            "color": "#787878",
+            "longName": "才不是惠痴"
+        },
+        {
+            "name": "怜壹",
+            "count": 7,
+            "color": "#787878",
+            "longName": "怜壹"
+        },
+        {
+            "name": "漫音星空",
+            "count": 5,
+            "color": "#787878",
+            "longName": "漫音星空"
+        },
+        {
+            "name": "琴瑟夜语君",
+            "count": 8,
+            "color": "#787878",
+            "longName": "琴瑟夜语君"
+        },
+        {
+            "name": "曦阳君最强",
+            "count": 6,
+            "color": "#787878",
+            "longName": "曦阳君最强"
+        },
+        {
+            "name": "苏夕ヾ",
+            "count": 7,
+            "color": "#787878",
+            "longName": "苏夕ヾ"
+        },
+        {
+            "name": "墨欣瞳",
+            "count": 16,
+            "color": "#787878",
+            "longName": "墨欣瞳"
+        },
+        {
+            "name": "正弦线",
+            "count": 12,
+            "color": "#787878",
+            "longName": "正弦线"
+        },
+        {
+            "name": "青瞳侧望",
+            "count": 9,
+            "color": "#787878",
+            "longName": "青瞳侧望"
+        },
+        {
+            "name": "神奈子",
+            "count": 15,
+            "color": "#787878",
+            "longName": "神奈奈奈子"
+        },
+        {
+            "name": "水沝_淼",
+            "count": 15,
+            "color": "#787878",
+            "longName": "水沝_淼"
+        },
+        {
+            "name": "在下下雨",
+            "count": 20,
+            "color": "#787878",
+            "longName": "在下下雨"
+        },
+        {
+            "name": "一世无程",
+            "count": 25,
+            "color": "#787878",
+            "longName": "一世无程"
+        },
+        {
+            "name": "キラキラa9",
+            "count": 7,
+            "color": "#787878",
+            "longName": "キラキラa9"
+        },
+        {
+            "name": "Amedie",
+            "count": 16,
+            "color": "#787878",
+            "longName": "Amedie"
+        },
+        {
+            "name": "coco",
+            "count": 7,
+            "color": "#787878",
+            "longName": "losecoco"
+        },
+        {
+            "name": "MOON",
+            "count": 6,
+            "color": "#787878",
+            "longName": "MOON-233"
+        },
+        {
+            "name": "HR-6145",
+            "count": 11,
+            "color": "#787878",
+            "longName": "HR-6145"
+        },
+        {
+            "name": "黑燕bs",
+            "count": 34,
+            "color": "#787878",
+            "longName": "黑燕bs"
+        },
+        {
+            "name": "雨夜黎明",
+            "count": 7,
+            "color": "#787878",
+            "longName": "雨夜丶黎明"
+        },
+        {
+            "name": "_AZHAI",
+            "count": 13,
+            "color": "#787878",
+            "longName": "_AZHAI"
+        },
+        {
+            "name": "-临岸-",
+            "count": 8,
+            "color": "#787878",
+            "longName": "-临岸-"
+        },
+        {
+            "name": "极度幻樱",
+            "count": 10,
+            "color": "#787878",
+            "longName": "极度幻樱"
+        },
+        {
+            "name": "凝霜之星",
+            "count": 14,
+            "color": "#787878",
+            "longName": "凝霜之星"
+        },
+        {
+            "name": "Hibiki",
+            "count": 22,
+            "color": "#787878",
+            "longName": "Hibiki-147"
+        },
+        {
+            "name": "白哼哼哼",
+            "count": 21,
+            "color": "#787878",
+            "longName": "白哼哼哼"
+        },
+        {
+            "name": "结成友奈子",
+            "count": 39,
+            "color": "#787878",
+            "longName": "结成友奈子"
+        },
+        {
+            "name": "执笔绘谪仙",
+            "count": 7,
+            "color": "#787878",
+            "longName": "执笔绘谪仙"
+        },
+        {
+            "name": "小祈",
+            "count": 7,
+            "color": "#787878",
+            "longName": "小祈-ChiNo"
+        },
+        {
+            "name": "戮魁行",
+            "count": 6,
+            "color": "#787878",
+            "longName": "戮魁行"
+        },
+        {
+            "name": "冬夏",
+            "count": 7,
+            "color": "#787878",
+            "longName": "winmer冬夏"
+        },
+        {
+            "name": "木木梓",
+            "count": 13,
+            "color": "#787878",
+            "longName": "木木梓_Azusa"
+        },
+        {
+            "name": "梦旅人",
+            "count": 23,
+            "color": "#787878",
+            "longName": "梦旅人丶鬼魅"
+        },
+        {
+            "name": "喵羽",
+            "count": 23,
+            "color": "#787878",
+            "longName": "喵羽_miyu"
+        },
+        {
+            "name": "风心伶俜",
+            "count": 16,
+            "color": "#787878",
+            "longName": "风心伶俜"
+        },
+        {
+            "name": "桐",
+            "count": 14,
+            "color": "#787878",
+            "longName": "Mn_Kirit0桐"
+        },
+        {
+            "name": "我不是人",
+            "count": 6,
+            "color": "#787878",
+            "longName": "我不是人aj"
+        },
+        {
+            "name": "炫酷CG",
+            "count": 34,
+            "color": "#787878",
+            "longName": "炫酷CG"
+        },
+        {
+            "name": "克里斯",
+            "count": 29,
+            "color": "#787878",
+            "longName": "哟克里斯汀娜哟"
+        },
+        {
+            "name": "Throb",
+            "count": 24,
+            "color": "#787878",
+            "longName": "Throb十九"
+        },
+        {
+            "name": "INN",
+            "count": 27,
+            "color": "#787878",
+            "longName": "INN没有网瘾"
+        },
+        {
+            "name": "瑞之湫",
+            "count": 9,
+            "color": "#787878",
+            "longName": "瑞之湫CHJ"
+        },
+        {
+            "name": "皛白菌",
+            "count": 6,
+            "color": "#787878",
+            "longName": "皛白菌"
+        },
+        {
+            "name": "兔老师",
+            "count": 12,
+            "color": "#787878",
+            "longName": "种花家的兔老师"
+        },
+        {
+            "name": "CDD",
+            "count": 21,
+            "color": "#787878",
+            "longName": "CDD_Official"
+        },
+        {
+            "name": "弦y1",
+            "count": 13,
+            "color": "#787878",
+            "longName": "弦y1"
+        },
+        {
+            "name": "sp物理学",
+            "count": 19,
+            "color": "#787878",
+            "longName": "sp物理学"
+        },
+        {
+            "name": "本舔君",
+            "count": 53,
+            "color": "#787878",
+            "longName": "本舔君"
+        },
+        {
+            "name": "默言",
+            "count": 14,
+            "color": "#787878",
+            "longName": "默言さま"
+        },
+        {
+            "name": "Cwndes",
+            "count": 12,
+            "color": "#787878",
+            "longName": "Cwndes"
+        },
+        {
+            "name": "馨的海洋",
+            "count": 9,
+            "color": "#787878",
+            "longName": "馨的海洋"
+        },
+        {
+            "name": "岛主",
+            "count": 13,
+            "color": "#787878",
+            "longName": "LX灬岛主"
+        },
+        {
+            "name": "秦泊夜",
+            "count": 20,
+            "color": "#787878",
+            "longName": "秦泊夜"
+        },
+        {
+            "name": "梦萌檬",
+            "count": 14,
+            "color": "#787878",
+            "longName": "梦萌檬檬梦萌"
+        },
+        {
+            "name": "一梦思缘",
+            "count": 10,
+            "color": "#787878",
+            "longName": "一梦思缘"
+        },
+        {
+            "name": "陌路君°",
+            "count": 13,
+            "color": "#787878",
+            "longName": "陌路君°"
+        },
+        {
+            "name": "东文真希",
+            "count": 22,
+            "color": "#787878",
+            "longName": "东文真希_"
+        },
+        {
+            "name": "单推人",
+            "count": 7,
+            "color": "#787878",
+            "longName": "单推人98th"
+        },
+        {
+            "name": "Linin",
+            "count": 11,
+            "color": "#787878",
+            "longName": "-Linin-"
+        },
+        {
+            "name": "埃列",
+            "count": 6,
+            "color": "#787878",
+            "longName": "埃列丶什基伽勒"
+        },
+        {
+            "name": "洛冷L",
+            "count": 16,
+            "color": "#787878",
+            "longName": "洛冷L"
+        },
+        {
+            "name": "虚空落月",
+            "count": 10,
+            "color": "#787878",
+            "longName": "虚空落月"
+        },
+        {
+            "name": "灼心夜玩",
+            "count": 14,
+            "color": "#787878",
+            "longName": "灼心夜玩"
+        },
+        {
+            "name": "子鸽",
+            "count": 9,
+            "color": "#787878",
+            "longName": "子鸽_poi"
+        },
+        {
+            "name": "千",
+            "count": 9,
+            "color": "#787878",
+            "longName": "千军vb灬彦"
+        },
+        {
+            "name": "啥子紫哟",
+            "count": 6,
+            "color": "#787878",
+            "longName": "啥子紫哟"
+        },
+        {
+            "name": "朋鸟",
+            "count": 15,
+            "color": "#787878",
+            "longName": "请叫我朋鸟"
+        }
+    ]
+}

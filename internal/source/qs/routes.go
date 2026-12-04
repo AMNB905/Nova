@@ -1,0 +1,311 @@
+package qs
+
+import (
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"ammusic/internal/httpx"
+)
+
+var rangeRe = regexp.MustCompile(`(?i)bytes=(\d*)-(\d*)`)
+
+type healthData struct {
+	OK     bool   `json:"ok"`
+	Cookie string `json:"cookie"`
+	Signer string `json:"signer"`
+}
+
+type urlData struct {
+	URL        string `json:"url"`
+	Quality    string `json:"quality"`
+	Preview    bool   `json:"preview"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+type streamInfoData struct {
+	URL        string `json:"url"`
+	Key        string `json:"key"`
+	Quality    string `json:"quality"`
+	Preview    bool   `json:"preview"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+func (c *client) handleHealth(w http.ResponseWriter, r *http.Request) {
+	cookie := c.readCookie()
+	data := healthData{OK: true, Cookie: "missing", Signer: "token-off"}
+	if cookie != "" {
+		data.Cookie = "loaded"
+	}
+	if c.streamTokenOn() {
+		data.Signer = "token-on"
+	}
+	httpx.OK200(w, data)
+}
+
+func (c *client) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if q == "" {
+		httpx.Fail(w, http.StatusBadRequest, "q required")
+		return
+	}
+	limit := 20
+	if raw, ok := r.URL.Query()["limit"]; ok && len(raw) > 0 {
+		limit = phpInt(raw[0])
+		if limit < 1 {
+			limit = 1
+		}
+		if limit > 60 {
+			limit = 60
+		}
+	}
+	tracks, err := c.search(r.Context(), q, limit)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK200(w, tracks)
+}
+
+func (c *client) handleFeed(w http.ResponseWriter, r *http.Request) {
+	playedRaw := strings.TrimSpace(r.URL.Query().Get("played"))
+	played := make([]string, 0, 8)
+	if playedRaw != "" {
+		for _, id := range strings.Split(playedRaw, ",") {
+			if id != "" {
+				played = append(played, id)
+			}
+		}
+	}
+	session := 1
+	if raw := r.URL.Query().Get("session"); raw != "" {
+		session = phpInt(raw)
+	}
+	if session < 1 {
+		session = 1
+	}
+	res, err := c.feed(r.Context(), played, session)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: res})
+}
+
+func (c *client) handleStreamInfo(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if !trackIDRe.MatchString(id) {
+		httpx.Fail(w, http.StatusBadRequest, "id required")
+		return
+	}
+	model, err := c.videoModelFor(r.Context(), id)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	entry, err := pickEntry(model.list, r.URL.Query().Get("q"))
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	meta := entryMeta(entry, model)
+	auth := encryptAuth(entry)
+	if auth == "" {
+		httpx.Fail(w, http.StatusBadGateway, "no spade_a")
+		return
+	}
+	key, err := qcKeyBytesFromPlayAuth(auth)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: streamInfoData{
+		URL:        jsonValueString(entry["main_url"]),
+		Key:        hex.EncodeToString(key),
+		Quality:    meta.quality,
+		Preview:    meta.preview,
+		DurationMs: meta.trackDurationMs,
+	}})
+}
+
+func (c *client) handleURL(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if !trackIDRe.MatchString(id) {
+		httpx.Fail(w, http.StatusBadRequest, "id required")
+		return
+	}
+	url, meta, err := c.streamURLFor(r.Context(), id, r.URL.Query().Get("q"), selfBase(r))
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: urlData{
+		URL:        url,
+		Quality:    meta.quality,
+		Preview:    meta.preview,
+		DurationMs: meta.streamDurationMs,
+	}})
+}
+
+func (c *client) handleLyric(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if !trackIDRe.MatchString(id) {
+		httpx.Fail(w, http.StatusBadRequest, "id required")
+		return
+	}
+	ly, err := c.lyric(r.Context(), id)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: ly})
+}
+
+func (c *client) handleStream(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	q := r.URL.Query().Get("q")
+	if !trackIDRe.MatchString(id) {
+		httpx.Fail(w, http.StatusBadRequest, "id required")
+		return
+	}
+	if !c.checkStreamAuth(id, q, r.URL.Query().Get("e"), r.URL.Query().Get("s")) {
+		httpx.Fail(w, http.StatusForbidden, "bad signature")
+		return
+	}
+	meta, err := c.ensureDecoded(r.Context(), id, q)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	c.serveAudio(w, r, meta.path, meta)
+}
+
+func handleNotFound(w http.ResponseWriter, r *http.Request) {
+	httpx.Fail(w, http.StatusNotFound, "not found")
+}
+
+// selfBase reconstructs the scheme://host<mount dir> the PHP script would see
+// in $_SERVER (prefix included, e.g. https://host/Music/qs).
+func selfBase(r *http.Request) string {
+	scheme := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if scheme == "" {
+		if r.TLS != nil {
+			scheme = "https"
+		} else {
+			scheme = "http"
+		}
+	}
+	host := r.Host
+	if host == "" {
+		host = "localhost"
+	}
+	p := r.URL.Path
+	dir := ""
+	if i := strings.LastIndex(p, "/api/"); i >= 0 {
+		dir = p[:i]
+	} else {
+		dir = path.Dir(p)
+		if dir == "/" || dir == "." {
+			dir = ""
+		}
+	}
+	dir = strings.TrimRight(dir, "/\\")
+	return scheme + "://" + host + dir
+}
+
+// serveAudio mirrors serveFileWithRange: byte ranges, HEAD, exact headers.
+func (c *client) serveAudio(w http.ResponseWriter, r *http.Request, filePath string, meta streamMeta) {
+	fi, err := os.Stat(filePath)
+	if err != nil || fi.IsDir() {
+		httpx.Fail(w, http.StatusInternalServerError, "cache file unreadable")
+		return
+	}
+	size := fi.Size()
+
+	h := w.Header()
+	h.Set("Accept-Ranges", "bytes")
+	h.Set("X-Qishui-Quality", meta.quality)
+	h.Set("X-Qishui-Codec", meta.codec)
+	preview := "false"
+	if meta.preview {
+		preview = "true"
+	}
+	h.Set("X-Qishui-Preview", preview)
+	h.Set("X-Qishui-Duration-Ms", strconv.FormatInt(meta.streamDurationMs, 10))
+	h.Set("Content-Type", "application/octet-stream")
+
+	start := int64(0)
+	end := size - 1
+	status := http.StatusOK
+	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+		if m := rangeRe.FindStringSubmatch(rangeHeader); m != nil {
+			if m[1] != "" {
+				start = int64(phpInt(m[1]))
+			}
+			if m[2] != "" {
+				if e := int64(phpInt(m[2])); e < size-1 {
+					end = e
+				}
+			}
+			if m[1] == "" && m[2] != "" {
+				start = size - int64(phpInt(m[2]))
+				if start < 0 {
+					start = 0
+				}
+			}
+			if start > end || start >= size {
+				h.Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+				httpx.Fail(w, http.StatusRequestedRangeNotSatisfiable, "range not satisfiable")
+				return
+			}
+			status = http.StatusPartialContent
+			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		}
+	}
+	h.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+	if r.Method == http.MethodHead {
+		w.WriteHeader(status)
+		return
+	}
+
+	f, err := os.Open(filePath)
+	if err != nil {
+		w.WriteHeader(status)
+		return
+	}
+	defer f.Close()
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		w.WriteHeader(status)
+		return
+	}
+	w.WriteHeader(status)
+
+	buf := make([]byte, 512*1024)
+	remaining := end - start + 1
+	flusher, _ := w.(http.Flusher)
+	for remaining > 0 {
+		n := int64(len(buf))
+		if n > remaining {
+			n = remaining
+		}
+		read, readErr := f.Read(buf[:int(n)])
+		if read > 0 {
+			if _, werr := w.Write(buf[:read]); werr != nil {
+				return
+			}
+			remaining -= int64(read)
+		}
+		if readErr != nil {
+			break
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}

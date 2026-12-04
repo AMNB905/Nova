@@ -1,0 +1,371 @@
+// Package bd ports the Bodian (波点音乐 / cn.wenyu.bodian) parse service:
+// bodian-server.mjs (HTTP wrapper) and bodian_parse.mjs (upstream client,
+// signing, audio link, lyrics and LRCX parsing). It is mounted under /bd,
+// mirroring the deployment where nginx/PHP proxies /bd/* to the Node process.
+package bd
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"ammusic/internal/config"
+	"ammusic/internal/deps"
+	"ammusic/internal/httpx"
+	"ammusic/internal/upstream"
+)
+
+var startedAt = time.Now()
+
+const (
+	defaultCredFile  = "data/bodian/credentials.json"
+	defaultAdminFile = "data/bodian/admin_token.txt"
+	defaultUpstream  = "https://bd-api.kuwo.cn/api/"
+
+	msgCredMissing  = "波点凭证缺失：请通过 POST /api/credentials 推送 uid/token"
+	msgAdminMissing = "admin_token.txt 未配置"
+)
+
+var rootEndpoints = []string{
+	"/api/health", "/api/search", "/api/artist", "/api/album",
+	"/api/info", "/api/link", "/api/lossless", "/api/lyrics", "/api/parse",
+}
+
+type service struct {
+	up        *upstream.Client
+	base      string
+	creds     *credStore
+	ad        *adCache
+	adminFile string
+}
+
+// Register mounts the Bodian routes under /bd on mux.
+func Register(mux *http.ServeMux, d *deps.Deps) {
+	if d == nil {
+		d = &deps.Deps{}
+	}
+	cfg := d.Cfg
+	if cfg == nil {
+		cfg = config.Default()
+	}
+	up := d.Up
+	if up == nil {
+		up = upstream.New(cfg.Upstream)
+	}
+
+	credFile := strings.TrimSpace(cfg.Bodian.CredentialsFile)
+	if credFile == "" {
+		credFile = defaultCredFile
+	}
+	adminFile := strings.TrimSpace(cfg.Bodian.AdminTokenFile)
+	if adminFile == "" {
+		adminFile = defaultAdminFile
+	}
+	base := strings.TrimSpace(cfg.Bodian.UpstreamBase)
+	if base == "" {
+		base = defaultUpstream
+	}
+	if !strings.HasSuffix(base, "/") {
+		base += "/"
+	}
+
+	s := &service{
+		up:        up,
+		base:      base,
+		creds:     newCredStore(credFile),
+		ad:        newAdCache(),
+		adminFile: adminFile,
+	}
+	mux.HandleFunc("/bd", s.handle)
+	mux.HandleFunc("/bd/", s.handle)
+}
+
+func (s *service) handle(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	for len(p) > 1 && strings.HasSuffix(p, "/") {
+		p = p[:len(p)-1]
+	}
+	if p == "" {
+		p = "/"
+	}
+	switch {
+	case p == "/bd":
+		p = "/"
+	case strings.HasPrefix(p, "/bd/"):
+		p = p[len("/bd"):]
+	}
+	s.route(w, r, p)
+}
+
+// route keeps the dispatch order of bodian-server.mjs: credentials -> health ->
+// root -> credential gate -> searches -> musicId gate -> per-song routes.
+func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
+	if p == "/api/credentials" {
+		s.handleCredentials(w, r)
+		return
+	}
+	if p == "/api/health" || p == "/healthz" {
+		s.handleHealth(w)
+		return
+	}
+	if p == "/" {
+		httpx.OK200(w, struct {
+			Service   string   `json:"service"`
+			Version   int      `json:"version"`
+			Endpoints []string `json:"endpoints"`
+		}{"am-bodian", 1, rootEndpoints})
+		return
+	}
+
+	creds := s.creds.Creds()
+	if creds == nil {
+		httpx.Fail(w, 503, msgCredMissing)
+		return
+	}
+	bp := newParser(s, creds)
+	ctx := r.Context()
+	q := r.URL.Query()
+
+	// --- search ---
+	if p == "/api/search" {
+		kw := firstNonEmpty(q.Get("keyword"), q.Get("kw"))
+		if kw == "" {
+			httpx.Fail(w, 400, "缺少 keyword")
+			return
+		}
+		res, err := bp.searchSongs(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 20))
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+		return
+	}
+	if p == "/api/artist" {
+		kw := q.Get("keyword")
+		if kw == "" {
+			httpx.Fail(w, 400, "缺少 keyword")
+			return
+		}
+		res, err := bp.searchArtists(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 10))
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+		return
+	}
+	if p == "/api/album" {
+		kw := q.Get("keyword")
+		if kw == "" {
+			httpx.Fail(w, 400, "缺少 keyword")
+			return
+		}
+		res, err := bp.searchAlbums(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 10))
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+		return
+	}
+
+	// --- per-song routes require musicId (checked before path dispatch, as in JS) ---
+	musicID, ok := musicIDParam(r)
+	if !ok {
+		httpx.Fail(w, 400, "缺少 musicId")
+		return
+	}
+
+	switch p {
+	case "/api/info":
+		res, err := bp.musicInfo(ctx, musicID)
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+	case "/api/link":
+		format := q.Get("format")
+		if format == "" {
+			format = "mp3"
+		}
+		br := q.Get("br")
+		if br == "" {
+			br = "320kmp3"
+		}
+		res, err := bp.audioURL(ctx, musicID, format, br, "")
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+	case "/api/lossless":
+		format := q.Get("format")
+		if format == "" {
+			format = "zp"
+		}
+		br := q.Get("br")
+		if br == "" {
+			br = "20000"
+		}
+		res, err := bp.losslessURL(ctx, musicID, format, br)
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+	case "/api/lyrics":
+		res, err := bp.lyrics(ctx, musicID, q.Get("name"), q.Get("artist"))
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		if res == nil {
+			httpx.Fail(w, 404, "歌词不存在")
+			return
+		}
+		httpx.OK200(w, res)
+	case "/api/parse":
+		res, err := bp.parse(ctx, musicID, q.Get("lyrics") != "0")
+		if err != nil {
+			failErr(w, err)
+			return
+		}
+		httpx.OK200(w, res)
+	default:
+		httpx.Fail(w, 404, "未知路径 "+p)
+	}
+}
+
+func (s *service) handleHealth(w http.ResponseWriter) {
+	cred := s.creds.Creds()
+	res := struct {
+		OK        bool   `json:"ok"`
+		UID       any    `json:"uid"`
+		Token     string `json:"token"`
+		UpdatedAt any    `json:"updatedAt"`
+		UptimeSec int64  `json:"uptimeSec"`
+	}{OK: true, Token: "missing", UptimeSec: int64(time.Since(startedAt).Seconds())}
+	if cred != nil {
+		res.UID = cred.UID
+		res.Token = "loaded"
+		if cred.UpdatedAt != "" {
+			res.UpdatedAt = cred.UpdatedAt
+		}
+	}
+	httpx.OK200(w, res)
+}
+
+// handleCredentials requires POST + the X-BD-Token admin header, then replaces
+// the credential file (10 timestamped backups are kept).
+func (s *service) handleCredentials(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		httpx.Fail(w, 405, "POST only")
+		return
+	}
+	admin := ""
+	if raw, err := os.ReadFile(s.adminFile); err == nil {
+		admin = strings.TrimSpace(string(raw))
+	}
+	if admin == "" {
+		httpx.Fail(w, 500, msgAdminMissing)
+		return
+	}
+	if r.Header.Get("X-BD-Token") != admin {
+		httpx.Fail(w, 403, "invalid admin token")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		failErr(w, err)
+		return
+	}
+	m := map[string]any{}
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &m); err != nil {
+			failErr(w, err)
+			return
+		}
+	}
+	if !truthy(m["uid"]) || !truthy(m["token"]) {
+		httpx.Fail(w, 400, "需要 uid 与 token")
+		return
+	}
+	now := time.Now().UTC()
+	cred := &Credentials{
+		UID:       asString(m["uid"]),
+		Token:     asString(m["token"]),
+		UpdatedAt: now.Format("2006-01-02T15:04:05.000Z"),
+	}
+	if truthy(m["devId"]) {
+		cred.DevID = asString(m["devId"])
+	}
+	if err := s.creds.Save(cred, now); err != nil {
+		failErr(w, err)
+		return
+	}
+	httpx.OK200(w, struct {
+		Updated bool   `json:"updated"`
+		UID     string `json:"uid"`
+		Token   string `json:"token"`
+	}{true, cred.UID, previewToken(cred.Token)})
+}
+
+func previewToken(t string) string {
+	if len(t) > 6 {
+		t = t[:6]
+	}
+	return t + "…"
+}
+
+func failErr(w http.ResponseWriter, err error) {
+	httpx.Fail(w, 500, err.Error())
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// numParam mirrors num(q.get(name), def): a numeric query value, otherwise the
+// documented default (absent/empty values use the default).
+func numParam(r *http.Request, name string, def float64) float64 {
+	vals, ok := r.URL.Query()[name]
+	if !ok || len(vals) == 0 {
+		return def
+	}
+	if strings.TrimSpace(vals[0]) == "" {
+		return def
+	}
+	n, ok := jsParseNumber(vals[0])
+	if !ok {
+		return def
+	}
+	return n
+}
+
+// musicIDParam mirrors num(q.get("musicId") || q.get("id"), 0) and the
+// following falsy check.
+func musicIDParam(r *http.Request) (float64, bool) {
+	q := r.URL.Query()
+	raw := q.Get("musicId")
+	if raw == "" {
+		raw = q.Get("id")
+	}
+	if raw == "" {
+		return 0, false
+	}
+	n, ok := jsParseNumber(raw)
+	if !ok || n == 0 {
+		return 0, false
+	}
+	return n, true
+}

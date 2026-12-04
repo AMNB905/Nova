@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>后台管理 - AMmusic</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #1d2129; }
+  header { background: #1d2129; color: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .state { margin-left: auto; font-size: 12px; opacity: .8; }
+  header .perf-link { color: #c9d8ff; font-size: 12px; }
+  main { max-width: 1180px; margin: 16px auto; padding: 0 16px 48px; }
+  section { background: #fff; border: 1px solid #e5e6eb; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  input, textarea, select, button { font: inherit; }
+  input[type=text], input[type=password], input[type=number], textarea, select {
+    width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #c9cdd4; border-radius: 6px; background: #fff; color: inherit;
+  }
+  textarea { min-height: 68px; resize: vertical; }
+  button { padding: 7px 14px; border-radius: 6px; border: 1px solid #165dff; background: #165dff; color: #fff; cursor: pointer; }
+  button.ghost { background: #fff; color: #165dff; }
+  button:disabled { opacity: .55; cursor: default; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+  .row > label { flex: 1 1 180px; display: block; font-size: 12px; color: #4e5969; }
+  .row > label span { display: block; margin-bottom: 4px; }
+  pre { background: #f7f8fa; border: 1px solid #e5e6eb; border-radius: 8px; padding: 10px; overflow: auto; max-height: 340px; margin: 0; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .card { border: 1px solid #e5e6eb; border-radius: 8px; padding: 10px; }
+  .card b { display: block; font-size: 20px; }
+  .card span { font-size: 12px; color: #4e5969; }
+  .muted { color: #86909c; font-size: 12px; }
+  .hidden { display: none; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs button { background: #fff; color: #1d2129; border-color: #c9cdd4; }
+  .tabs button.active { background: #165dff; color: #fff; border-color: #165dff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AMmusic 后台</h1>
+  <a class="perf-link" href="performance.php">性能监控</a>
+  <span class="state" id="state">未登录</span>
+</header>
+<main>
+  <section id="loginBox">
+    <h2>登录</h2>
+    <div class="row">
+      <label><span>管理员密码</span><input type="password" id="password" autocomplete="current-password"></label>
+      <button id="loginBtn">登录</button>
+    </div>
+    <p class="muted">令牌仅在本次页面会话内保存；所有写操作都需要 X-Token。</p>
+  </section>
+
+  <div id="panel" class="hidden">
+    <div class="tabs" id="tabs"></div>
+    <section id="overview"><h2>概览</h2><div class="grid" id="overviewGrid"></div><pre id="overviewRaw" style="margin-top:10px"></pre></section>
+
+    <section id="notices" class="hidden">
+      <h2>公告</h2>
+      <div class="row">
+        <label><span>ID（0 = 新增）</span><input type="number" id="nId" value="0"></label>
+        <label><span>标题</span><input type="text" id="nTitle"></label>
+        <label><span>类型 1/2/3</span><input type="number" id="nType" value="1"></label>
+        <label><span>排序</span><input type="number" id="nSort" value="0"></label>
+        <label><span>开始时间</span><input type="text" id="nStart" placeholder="2026-01-01 00:00:00"></label>
+        <label><span>结束时间</span><input type="text" id="nEnd" placeholder="留空为长期"></label>
+      </div>
+      <div class="row">
+        <label><span>正文</span><textarea id="nContent"></textarea></label>
+        <label><span>链接</span><input type="text" id="nLink"></label>
+      </div>
+      <div class="row"><button id="nSave">保存公告</button><button class="ghost" id="nReload">刷新列表</button></div>
+      <pre id="noticesRaw"></pre>
+    </section>
+
+    <section id="release" class="hidden">
+      <h2>版本发布</h2>
+      <div class="row">
+        <label><span>versionCode</span><input type="number" id="rCode" value="1"></label>
+        <label><span>versionName</span><input type="text" id="rName"></label>
+        <label><span>SHA-256（可空）</span><input type="text" id="rSha"></label>
+        <label><span>最低支持版本</span><input type="number" id="rMin" value="1"></label>
+        <label><span>强制更新</span><select id="rForce"><option value="0">否</option><option value="1">是</option></select></label>
+      </div>
+      <div class="row">
+        <label><span>APK 地址</span><input type="text" id="rUrl"></label>
+        <label><span>更新说明</span><textarea id="rNotes"></textarea></label>
+      </div>
+      <div class="row"><button id="rSave">保存</button><button class="ghost" id="rReload">读取</button></div>
+      <pre id="releaseRaw"></pre>
+    </section>
+
+    <section id="cookies" class="hidden">
+      <h2>音源 Cookie</h2>
+      <div class="row">
+        <label><span>音源</span><select id="cKey"><option value="qq">QQ音乐</option><option value="wy">网易云</option><option value="wy_qr">网易云(扫码)</option></select></label>
+        <button class="ghost" id="cGet">读取当前值</button>
+        <button class="ghost" id="cVerify">验证</button>
+      </div>
+      <div class="row"><label><span>Cookie（k=v; k2=v2）</span><textarea id="cValue"></textarea></label></div>
+      <div class="row"><button id="cSave">保存</button><button class="ghost" id="cReload">刷新概览</button></div>
+      <pre id="cookiesRaw"></pre>
+    </section>
+
+    <section id="users" class="hidden">
+      <h2>用户</h2>
+      <div class="row">
+        <label><span>搜索（用户名/昵称）</span><input type="text" id="uQuery"></label>
+        <button class="ghost" id="uReload">查询</button>
+      </div>
+      <div class="row">
+        <label><span>UID</span><input type="text" id="uUid"></label>
+        <label><span>操作</span><select id="uAction">
+          <option value="ban">禁用</option><option value="unban">解封</option>
+          <option value="password">重置密码</option><option value="delete">永久删除</option>
+        </select></label>
+        <label><span>新密码（重置时）</span><input type="password" id="uPassword" autocomplete="new-password"></label>
+        <button id="uApply">执行</button>
+      </div>
+      <pre id="usersRaw"></pre>
+    </section>
+
+    <section id="migrate" class="hidden">
+      <h2>数据迁移</h2>
+      <div class="row">
+        <label><span>源账号（UID 或用户名）</span><input type="text" id="mSrc"></label>
+        <label><span>目标账号 UID</span><input type="text" id="mDst"></label>
+        <label><span>模式</span><select id="mMode"><option value="merge">merge</option><option value="replace">replace</option></select></label>
+        <label><span>源用户名（确认）</span><input type="text" id="mConfirm"></label>
+      </div>
+      <div class="row"><button class="ghost" id="mPreview">预检</button><button id="mRun">执行迁移</button><button class="ghost" id="mLog">查看日志</button></div>
+      <pre id="migrateRaw"></pre>
+    </section>
+
+    <section id="xk" class="hidden">
+      <h2>星空壁纸快照</h2>
+      <div class="row"><button class="ghost" id="xStatus">读取状态</button><button id="xStep">刷新一批</button></div>
+      <pre id="xkRaw"></pre>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  var API = "api.php";
+  var token = "";
+  var $ = function (id) { return document.getElementById(id); };
+  var state = $("state");
+
+  function setState(text) { state.textContent = text || "未登录"; }
+
+  function api(action, opts) {
+    opts = opts || {};
+    var qs = "?action=" + encodeURIComponent(action);
+    var init = { method: opts.method || "POST", headers: {} };
+    if (token) { init.headers["X-Token"] = token; }
+    if (init.method === "GET") {
+      if (opts.query) { qs += "&" + opts.query; }
+    } else {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(opts.body || {});
+    }
+    return fetch(API + qs, init).then(function (res) {
+      return res.json().catch(function () { return { code: res.status, message: "HTTP " + res.status }; });
+    });
+  }
+
+  function show(id, data) { $(id).textContent = JSON.stringify(data, null, 2); }
+  function fail(id, data) { show(id, data); }
+
+  $("loginBtn").onclick = function () {
+    $("loginBtn").disabled = true;
+    api("login", { method: "POST", body: { password: $("password").value } }).then(function (r) {
+      $("loginBtn").disabled = false;
+      if (r.code === 0 && r.token) {
+        token = r.token;
+        setState("已登录");
+        $("loginBox").classList.add("hidden");
+        $("panel").classList.remove("hidden");
+        loadOverview();
+      } else {
+        setState(r.message || "登录失败");
+      }
+    });
+  };
+
+  function loadOverview() {
+    api("admin_overview", { method: "GET" }).then(function (r) {
+      show("overviewRaw", r);
+      if (r.code !== 0) { return; }
+      var grid = $("overviewGrid");
+      grid.innerHTML = "";
+      var cells = [
+        ["用户总数", r.users.total], ["在线", r.users.online], ["禁用", r.users.banned], ["24h 新增", r.users.new24h],
+        ["公告", r.notices.total], ["启用公告", r.notices.enabled], ["当前版本", r.release.versionName],
+        ["音源 Cookie", r.cookies.managed + "/" + r.cookies.total], ["壁纸快照", r.xk.generated || "无"],
+        ["快照年龄(秒)", r.xk.ageSeconds]
+      ];
+      cells.forEach(function (c) {
+        var div = document.createElement("div");
+        div.className = "card";
+        var b = document.createElement("b");
+        b.textContent = String(c[1]);
+        var s = document.createElement("span");
+        s.textContent = c[0];
+        div.appendChild(b); div.appendChild(s);
+        grid.appendChild(div);
+      });
+    });
+  }
+
+  var tabs = [
+    ["overview", "概览"], ["notices", "公告"], ["release", "发布"],
+    ["cookies", "Cookie"], ["users", "用户"], ["migrate", "迁移"], ["xk", "壁纸"]
+  ];
+  var tabsBox = $("tabs");
+  tabs.forEach(function (t, i) {
+    var b = document.createElement("button");
+    b.textContent = t[1];
+    if (i === 0) { b.classList.add("active"); }
+    b.onclick = function () {
+      Array.prototype.forEach.call(tabsBox.children, function (x) { x.classList.remove("active"); });
+      b.classList.add("active");
+      tabs.forEach(function (o) {
+        $(o[0]).classList.toggle("hidden", o[0] !== t[0]);
+      });
+    };
+    tabsBox.appendChild(b);
+  });
+
+  $("nReload").onclick = function () { api("list", { method: "GET" }).then(function (r) { show("noticesRaw", r); }); };
+  $("nSave").onclick = function () {
+    var t = $("nTitle").value.trim();
+    if (!t) { show("noticesRaw", { code: 400, message: "标题不能为空" }); return; }
+    api("save", { method: "POST", body: {
+      id: Number($("nId").value || 0), title: t, content: $("nContent").value.trim(),
+      link: $("nLink").value.trim(), type: Number($("nType").value || 1),
+      enabled: true, startAt: $("nStart").value.trim(), endAt: $("nEnd").value.trim(),
+      sort: Number($("nSort").value || 0)
+    }}).then(function (r) { show("noticesRaw", r); });
+  };
+
+  $("rReload").onclick = function () {
+    api("release", { method: "GET" }).then(function (r) {
+      show("releaseRaw", r);
+      if (r.code === 0 && r.release) {
+        $("rCode").value = r.release.versionCode;
+        $("rName").value = r.release.versionName;
+        $("rUrl").value = r.release.apkUrl;
+        $("rSha").value = r.release.sha256;
+        $("rMin").value = r.release.minSupportedVersionCode;
+        $("rForce").value = r.release.force ? "1" : "0";
+        $("rNotes").value = r.release.notes || "";
+      }
+    });
+  };
+  $("rSave").onclick = function () {
+    api("save_release", { method: "POST", body: {
+      versionCode: Number($("rCode").value || 1), versionName: $("rName").value.trim(),
+      apkUrl: $("rUrl").value.trim(), sha256: $("rSha").value.trim(),
+      minSupportedVersionCode: Number($("rMin").value || 1),
+      force: $("rForce").value === "1", notes: $("rNotes").value.trim()
+    }}).then(function (r) { show("releaseRaw", r); });
+  };
+
+  $("cReload").onclick = function () { api("cookie_list", { method: "GET" }).then(function (r) { show("cookiesRaw", r); }); };
+  $("cGet").onclick = function () {
+    api("cookie_get", { method: "GET", query: "key=" + encodeURIComponent($("cKey").value) })
+      .then(function (r) { $("cValue").value = r.cookie || ""; show("cookiesRaw", { code: r.code, key: r.key, message: r.message }); });
+  };
+  $("cSave").onclick = function () {
+    api("cookie_save", { method: "POST", body: { key: $("cKey").value, cookie: $("cValue").value } })
+      .then(function (r) { show("cookiesRaw", r); });
+  };
+  $("cVerify").onclick = function () {
+    api("cookie_verify", { method: "POST", body: { key: $("cKey").value } }).then(function (r) { show("cookiesRaw", r); });
+  };
+
+  $("uReload").onclick = function () {
+    var q = $("uQuery").value.trim();
+    api("admin_users", { method: "GET", query: "q=" + encodeURIComponent(q) }).then(function (r) { show("usersRaw", r); });
+  };
+  $("uApply").onclick = function () {
+    var uid = $("uUid").value.trim();
+    var action = $("uAction").value;
+    var done = function (r) { show("usersRaw", r); };
+    if (action === "ban" || action === "unban") {
+      api("admin_user_save", { method: "POST", body: { uid: uid, banned: action === "ban" } }).then(done);
+    } else if (action === "password") {
+      api("admin_user_password", { method: "POST", body: { uid: uid, password: $("uPassword").value } }).then(done);
+    } else {
+      if (!confirm("将永久删除该账号的全部数据，确认继续？")) { return; }
+      api("admin_user_delete", { method: "POST", body: { uid: uid } }).then(done);
+    }
+  };
+
+  $("mPreview").onclick = function () {
+    var q = "sourceUid=" + encodeURIComponent($("mSrc").value.trim()) +
+      "&targetUid=" + encodeURIComponent($("mDst").value.trim());
+    api("admin_user_migrate_preview", { method: "GET", query: q }).then(function (r) { show("migrateRaw", r); });
+  };
+  $("mRun").onclick = function () {
+    if (!confirm("迁移不可撤销，确认继续？")) { return; }
+    api("admin_user_migrate", { method: "POST", body: {
+      sourceUid: $("mSrc").value.trim(), targetUid: $("mDst").value.trim(),
+      mode: $("mMode").value, confirmUsername: $("mConfirm").value.trim(), deleteSource: false
+    }}).then(function (r) { show("migrateRaw", r); });
+  };
+  $("mLog").onclick = function () { api("admin_migrate_log", { method: "GET" }).then(function (r) { show("migrateRaw", r); }); };
+
+  $("xStatus").onclick = function () { api("xk_status", { method: "GET" }).then(function (r) { show("xkRaw", r); }); };
+  $("xStep").onclick = function () {
+    $("xStep").disabled = true;
+    api("xk_step", { method: "GET" }).then(function (r) { $("xStep").disabled = false; show("xkRaw", r); });
+  };
+})();
+</script>
+</body>
+</html>

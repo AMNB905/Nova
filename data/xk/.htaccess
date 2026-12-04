@@ -1,0 +1,10 @@
+# 2026-09-11：data/ 仅保留后端读写，禁止公网直读。
+# 注意：线上 QingyunPanel 不解析 .htaccess（2026-09-07 凭据治理结论），
+# 本文件仅为 defense-in-depth；真正防泄漏靠 refresh_key.php（PHP 形式，直读 0 输出）。
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>

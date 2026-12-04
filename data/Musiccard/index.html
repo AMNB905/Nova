@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Music Player</title>
+    <style>
+        :root {
+            --primary-color: #333;
+            --secondary-color: #666;
+            --card-width: 320px;
+            --cover-url: url('http://p1.music.126.net/JpPEehyuv2IMtDXGkt6pTQ==/109951168881039794.jpg');
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            position: relative;
+            cursor: pointer;
+        }
+
+        /* 大背景：模糊的歌曲封面 */
+        .background {
+            position: absolute;
+            top: -50px;
+            left: -50px;
+            right: -50px;
+            bottom: -50px;
+            background-image: var(--cover-url);
+            background-size: cover;
+            background-position: center;
+            filter: blur(60px) brightness(0.6);
+            z-index: -1;
+            transform: scale(1.1);
+        }
+
+        /* 播放器主容器 */
+        .player-container {
+            width: var(--card-width);
+            display: flex;            flex-direction: column;
+            align-items: center;
+            position: relative;
+        }
+
+        /* 中间方形封面 */
+        .cover-square {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background-image: var(--cover-url);
+            background-size: cover;
+            background-position: center;
+            border-radius: 16px 16px 0 0;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+            position: relative;
+            z-index: 2;
+        }
+
+        /* 下方白边区域 - 贴紧封面，宽度相等 */
+        .info-panel {
+            width: 100%;
+            height: calc(var(--card-width) / 5);
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 0 0 16px 16px;
+            z-index: 3;
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 圆形封面图 */
+        .cover-circle-wrapper {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            padding: 2px;
+            background: linear-gradient(135deg, #fff, #eee);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            margin-right: 15px;
+            flex-shrink: 0;
+            position: relative;
+            z-index: 2;
+        }
+
+        .cover-circle {
+            width: 100%;            height: 100%;
+            border-radius: 50%;
+            background-image: var(--cover-url);
+            background-size: cover;
+            background-position: center;
+            animation: rotate 10s linear infinite;
+            animation-play-state: paused;
+            border: 2px solid #fff;
+        }
+
+        /* 播放时的旋转动画 */
+        .playing .cover-circle {
+            animation-play-state: running;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* 歌名和作者 */
+        .song-details {
+            flex-grow: 1;
+            overflow: hidden;
+            position: relative;
+            z-index: 2;
+        }
+
+        .song-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--primary-color);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 4px;
+        }
+
+        .artist-name {
+            font-size: 12px;
+            color: var(--secondary-color);
+        }
+
+        /* 音频可视化波形 */
+        #visualizer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 40px;            z-index: 1;
+        }
+
+        /* 隐藏音频元素 */
+        audio {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 背景层 -->
+    <div class="background"></div>
+
+    <!-- 音频元素 -->
+    <audio id="audioPlayer" src="http://amzy.amlxlove.top/Maybe.mp3" crossorigin="anonymous" preload="metadata"></audio>
+
+    <!-- 播放器主体 -->
+    <div class="player-container" id="player">
+        <!-- 方形封面 -->
+        <div class="cover-square"></div>
+
+        <!-- 下方白色信息栏 -->
+        <div class="info-panel">
+            <!-- 圆形旋转封面 -->
+            <div class="cover-circle-wrapper">
+                <div class="cover-circle"></div>
+            </div>
+            
+            <!-- 歌曲信息 -->
+            <div class="song-details">
+                <div class="song-title">Maybe</div>
+                <div class="artist-name">Artist</div>
+            </div>
+
+            <!-- 音频可视化画布 -->
+            <canvas id="visualizer"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const player = document.getElementById('player');
+        const audio = document.getElementById('audioPlayer');
+        const canvas = document.getElementById('visualizer');
+        const ctx = canvas.getContext('2d');
+        
+        let isPlaying = false;
+        let audioContext;
+        let analyser;
+        let dataArray;        let source;
+        let animationId;
+
+        // 设置 canvas 尺寸
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // 初始化音频上下文
+        function initAudio() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                
+                source = audioContext.createMediaElementSource(audio);
+                source.connect(analyser);
+                analyser.connect(audioContext.destination);
+                
+                const bufferLength = analyser.frequencyBinCount;
+                dataArray = new Uint8Array(bufferLength);
+            }
+        }
+
+        // 绘制波形
+        function draw() {
+            animationId = requestAnimationFrame(draw);
+            
+            analyser.getByteFrequencyData(dataArray);
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const barWidth = (canvas.width / dataArray.length) * 2.5;
+            let x = 0;
+            
+            // 创建渐变填充
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+            gradient.addColorStop(1, 'rgba(255, 255, 255, 0.1)');
+            
+            // 绘制填充区域
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height);
+            
+            for (let i = 0; i < dataArray.length; i++) {
+                const barHeight = (dataArray[i] / 255) * canvas.height * 0.8;
+                const y = canvas.height - barHeight;                
+                if (i === 0) {
+                    ctx.lineTo(x, y);
+                } else {
+                    // 使用贝塞尔曲线使波形更平滑
+                    const prevX = x - barWidth;
+                    const prevY = canvas.height - ((dataArray[i-1] / 255) * canvas.height * 0.8);
+                    const cpX = (prevX + x) / 2;
+                    ctx.quadraticCurveTo(prevX, prevY, cpX, (prevY + y) / 2);
+                    ctx.quadraticCurveTo(cpX, (prevY + y) / 2, x, y);
+                }
+                
+                x += barWidth;
+            }
+            
+            ctx.lineTo(canvas.width, canvas.height);
+            ctx.closePath();
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // 绘制线条
+            ctx.beginPath();
+            x = 0;
+            
+            for (let i = 0; i < dataArray.length; i++) {
+                const barHeight = (dataArray[i] / 255) * canvas.height * 0.8;
+                const y = canvas.height - barHeight;
+                
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    const prevX = x - barWidth;
+                    const prevY = canvas.height - ((dataArray[i-1] / 255) * canvas.height * 0.8);
+                    const cpX = (prevX + x) / 2;
+                    ctx.quadraticCurveTo(prevX, prevY, cpX, (prevY + y) / 2);
+                    ctx.quadraticCurveTo(cpX, (prevY + y) / 2, x, y);
+                }
+                
+                x += barWidth;
+            }
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        }
+
+        // 点击切换播放状态
+        document.body.addEventListener('click', () => {
+            initAudio();
+                        if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+            
+            if (isPlaying) {
+                audio.pause();
+                player.classList.remove('playing');
+                cancelAnimationFrame(animationId);
+                
+                // 清除波形
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            } else {
+                audio.play();
+                player.classList.add('playing');
+                draw();
+            }
+            isPlaying = !isPlaying;
+        });
+
+        // 音频结束时的处理
+        audio.addEventListener('ended', () => {
+            player.classList.remove('playing');
+            isPlaying = false;
+            cancelAnimationFrame(animationId);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        });
+    </script>
+</body>
+</html>

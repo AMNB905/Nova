@@ -1,0 +1,359 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config is the process-wide configuration. Values are loaded from an optional
+// JSON file (AMMUSIC_CONFIG) and then overridden by environment variables.
+type Config struct {
+	Addr string `json:"addr"`
+
+	// URLPrefixes are stripped from incoming paths before routing. Existing
+	// clients use both "/Music/qq/api/..." and "/qq/api/...".
+	URLPrefixes []string `json:"urlPrefixes"`
+
+	// DataDir holds accounts data, xk snapshots and other runtime files.
+	DataDir string `json:"dataDir"`
+
+	MySQLDSN          string `json:"mysqlDsn"`
+	MySQLMaxOpenConns int    `json:"mysqlMaxOpenConns"`
+	MySQLMaxIdleConns int    `json:"mysqlMaxIdleConns"`
+
+	RedisAddr     string `json:"redisAddr"`
+	RedisPassword string `json:"redisPassword"`
+	RedisDB       int    `json:"redisDb"`
+	RedisPoolSize int    `json:"redisPoolSize"`
+
+	// Low-resource deployment guardrails. Request, pool, and concurrency zero
+	// values are replaced by defaults in Load; MemoryLimitMB may be 0 to disable
+	// the Go runtime soft memory limit explicitly.
+	MemoryLimitMB         int `json:"memoryLimitMb"`
+	MaxConcurrentRequests int `json:"maxConcurrentRequests"`
+	MaxConcurrentUploads  int `json:"maxConcurrentUploads"`
+
+	// Security mirrors security/config.php.
+	Security SecurityConfig `json:"security"`
+
+	Upstream UpstreamConfig `json:"upstream"`
+
+	Qishui QishuiConfig `json:"qishui"`
+	Bodian BodianConfig `json:"bodian"`
+
+	QQCookie string `json:"qqCookie"`
+	WYCookie string `json:"wyCookie"`
+
+	// SY mirrors sy/config.php (aggregated home feeds).
+	SY SYConfig `json:"sy"`
+
+	// Accounts mirrors Accounts/config.php (client bootstrap response).
+	Accounts AccountsConfig `json:"accounts"`
+
+	// System mirrors System/config.php.
+	System SystemConfig `json:"system"`
+
+	// XK holds the static snapshot settings.
+	XK XKConfig `json:"xk"`
+
+	FFmpegPath  string `json:"ffmpegPath"`
+	UploadToken string `json:"uploadToken"`
+	UploadDir   string `json:"uploadDir"`
+	AdminToken  string `json:"adminToken"`
+
+	// ShutdownGrace bounds graceful shutdown.
+	ShutdownGrace time.Duration `json:"-"`
+}
+
+type SecurityConfig struct {
+	AppID           string            `json:"appId"`
+	Keyring         map[string]string `json:"keyring"`
+	TicketTTL       int               `json:"ticketTtl"`
+	SignSkew        int               `json:"signSkew"`
+	NonceTTL        int               `json:"nonceTtl"`
+	RateWindow      int               `json:"rateWindow"`
+	RatePerDevice   int               `json:"ratePerDevice"`
+	RatePerIP       int               `json:"ratePerIp"`
+	RatePerWeb      int               `json:"ratePerWeb"`
+	WebTicketTTL    int               `json:"webTicketTtl"`
+	RateStrikes     int               `json:"rateStrikes"`
+	BanSeconds      int               `json:"banSeconds"`
+	Enforce         bool              `json:"enforce"`
+	LegacyGraceUnix int64             `json:"legacyGraceUntil"`
+	LegacyRatePerIP int               `json:"legacyRatePerIp"`
+	ActKeyDaily     int               `json:"actKeyDaily"`
+	ActIPDaily      int               `json:"actIpDaily"`
+	ActFPDaily      int               `json:"actFpDaily"`
+	AdminToken      string            `json:"adminToken"`
+}
+
+type UpstreamConfig struct {
+	ConnectTimeout   time.Duration `json:"-"`
+	RequestTimeout   time.Duration `json:"-"`
+	MaxIdlePerHost   int           `json:"maxIdlePerHost"`
+	MaxConnsPerHost  int           `json:"maxConnsPerHost"`
+	MaxResponseBytes int64         `json:"maxResponseBytes"`
+}
+
+type QishuiConfig struct {
+	SignerURL   string `json:"signerUrl"`
+	SignerToken string `json:"signerToken"`
+	DeviceID    string `json:"deviceId"`
+	StreamToken string `json:"streamToken"`
+	CacheDir    string `json:"cacheDir"`
+	DeviceIDAlt string `json:"deviceIdAlt"`
+}
+
+type BodianConfig struct {
+	CredentialsFile string `json:"credentialsFile"`
+	AdminTokenFile  string `json:"adminTokenFile"`
+	UpstreamBase    string `json:"upstreamBase"`
+}
+
+type SYConfig struct {
+	QQCookie string `json:"qqCookie"`
+	WYCookie string `json:"wyCookie"`
+}
+
+type AccountsConfig struct {
+	APIBaseURL                 string `json:"apiBaseUrl"`
+	AnnouncementRefreshMinutes int    `json:"announcementRefreshMinutes"`
+	CloudLibrary               bool   `json:"cloudLibrary"`
+	Downloads                  bool   `json:"downloads"`
+	// LegacyDir is the PHP Accounts/data directory imported into MySQL once,
+	// when the users table is still empty.
+	LegacyDir string `json:"legacyDir"`
+}
+
+type SystemConfig struct {
+	AdminPassword string `json:"adminPassword"`
+}
+
+type XKConfig struct {
+	DataDir    string `json:"dataDir"`
+	RefreshKey string `json:"refreshKey"`
+}
+
+func Default() *Config {
+	return &Config{
+		Addr:                  "0.0.0.0:8300",
+		URLPrefixes:           []string{"/Music"},
+		DataDir:               "data",
+		RedisAddr:             "",
+		RedisPoolSize:         8,
+		MySQLMaxOpenConns:     8,
+		MySQLMaxIdleConns:     2,
+		MemoryLimitMB:         768,
+		MaxConcurrentRequests: 32,
+		MaxConcurrentUploads:  2,
+		Security: SecurityConfig{
+			AppID: "am",
+			Keyring: map[string]string{
+				"k1": "9f2c7a41d8e35b60c1f4a7d92e6b8035f1c8a4d7e2b9063f5a8c1d4e7b2093f6",
+			},
+			TicketTTL:       604800,
+			SignSkew:        300,
+			NonceTTL:        600,
+			RateWindow:      10,
+			RatePerDevice:   60,
+			RatePerIP:       150,
+			RatePerWeb:      30,
+			WebTicketTTL:    43200,
+			RateStrikes:     5,
+			BanSeconds:      900,
+			Enforce:         true,
+			LegacyRatePerIP: 30,
+			ActKeyDaily:     600,
+			ActIPDaily:      8,
+			ActFPDaily:      3,
+		},
+		Upstream: UpstreamConfig{
+			ConnectTimeout:   5 * time.Second,
+			RequestTimeout:   25 * time.Second,
+			MaxIdlePerHost:   8,
+			MaxConnsPerHost:  16,
+			MaxResponseBytes: 16 << 20,
+		},
+		Qishui: QishuiConfig{
+			SignerURL: "http://127.0.0.1:8899",
+			DeviceID:  "7232527872133272040",
+		},
+		Bodian: BodianConfig{
+			CredentialsFile: "data/bodian/credentials.json",
+			AdminTokenFile:  "data/bodian/admin_token.txt",
+			UpstreamBase:    "https://bd-api.kuwo.cn/api/",
+		},
+		Accounts: AccountsConfig{
+			AnnouncementRefreshMinutes: 10,
+			CloudLibrary:               true,
+			Downloads:                  true,
+		},
+		System: SystemConfig{AdminPassword: "admin123"},
+		XK: XKConfig{
+			DataDir:    "data/xk",
+			RefreshKey: "3af1f25a52ad77c10b1830c008fe58a4",
+		},
+		ShutdownGrace: 20 * time.Second,
+	}
+}
+
+// Load reads the JSON config file pointed to by AMMUSIC_CONFIG (if any) and
+// applies environment overrides.
+func Load() (*Config, error) {
+	cfg := Default()
+	path := os.Getenv("AMMUSIC_CONFIG")
+	if path == "" {
+		if _, err := os.Stat("config.json"); err == nil {
+			path = "config.json"
+		}
+	}
+	if path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read config: %w", err)
+		}
+		if err := json.Unmarshal(raw, cfg); err != nil {
+			return nil, fmt.Errorf("parse config: %w", err)
+		}
+	}
+
+	env(&cfg.Addr, "AM_ADDR")
+	env(&cfg.MySQLDSN, "AM_MYSQL_DSN", "ROOM_DB_DSN")
+	env(&cfg.RedisAddr, "AM_REDIS_ADDR")
+	env(&cfg.RedisPassword, "AM_REDIS_PASSWORD")
+	envInt(&cfg.RedisDB, "AM_REDIS_DB")
+	envInt(&cfg.RedisPoolSize, "AM_REDIS_POOL")
+	envInt(&cfg.MySQLMaxOpenConns, "AM_MYSQL_MAX_OPEN")
+	envInt(&cfg.MySQLMaxIdleConns, "AM_MYSQL_MAX_IDLE")
+	envInt(&cfg.MemoryLimitMB, "AM_MEMORY_LIMIT_MB")
+	envInt(&cfg.MaxConcurrentRequests, "AM_MAX_CONCURRENT_REQUESTS")
+	envInt(&cfg.MaxConcurrentUploads, "AM_MAX_CONCURRENT_UPLOADS")
+	env(&cfg.DataDir, "AM_DATA_DIR")
+	env(&cfg.QQCookie, "AM_QQ_COOKIE")
+	env(&cfg.WYCookie, "AM_WY_COOKIE")
+	env(&cfg.FFmpegPath, "AM_FFMPEG")
+	env(&cfg.UploadToken, "AM_UPLOAD_TOKEN")
+	env(&cfg.UploadDir, "AM_UPLOAD_DIR")
+	env(&cfg.AdminToken, "AM_ADMIN_TOKEN")
+
+	env(&cfg.SY.QQCookie, "SY_QQ_COOKIE")
+	env(&cfg.SY.WYCookie, "SY_WY_COOKIE")
+	env(&cfg.System.AdminPassword, "SYSTEM_ADMIN_PASSWORD")
+	env(&cfg.XK.DataDir, "XK_DATA_DIR")
+	env(&cfg.XK.RefreshKey, "XK_REFRESH_KEY")
+	env(&cfg.Accounts.APIBaseURL, "ACCOUNTS_API_BASE_URL")
+	env(&cfg.Accounts.LegacyDir, "AM_LEGACY_ACCOUNTS_DIR")
+
+	env(&cfg.Qishui.SignerURL, "QISHUI_SIGNER_URL")
+	env(&cfg.Qishui.SignerToken, "QISHUI_SIGNER_TOKEN")
+	env(&cfg.Qishui.DeviceID, "QISHUI_DEVICE_ID")
+	env(&cfg.Qishui.StreamToken, "QISHUI_STREAM_TOKEN")
+	env(&cfg.Qishui.CacheDir, "QISHUI_CACHE_DIR")
+
+	env(&cfg.Bodian.CredentialsFile, "BD_CREDENTIALS_FILE")
+	env(&cfg.Bodian.AdminTokenFile, "BD_ADMIN_TOKEN_FILE")
+
+	if p := os.Getenv("AM_URL_PREFIXES"); p != "" {
+		cfg.URLPrefixes = splitCSV(p)
+	}
+	for i := range cfg.URLPrefixes {
+		cfg.URLPrefixes[i] = strings.TrimRight(cfg.URLPrefixes[i], "/")
+	}
+	if cfg.DataDir == "" {
+		cfg.DataDir = "data"
+	}
+	if cfg.MySQLMaxOpenConns <= 0 {
+		cfg.MySQLMaxOpenConns = 8
+	}
+	if cfg.MySQLMaxOpenConns > 64 {
+		cfg.MySQLMaxOpenConns = 64
+	}
+	if cfg.MySQLMaxIdleConns < 0 {
+		cfg.MySQLMaxIdleConns = 0
+	}
+	if cfg.MySQLMaxIdleConns > cfg.MySQLMaxOpenConns {
+		cfg.MySQLMaxIdleConns = cfg.MySQLMaxOpenConns
+	}
+	if cfg.RedisPoolSize <= 0 {
+		cfg.RedisPoolSize = 8
+	}
+	if cfg.RedisPoolSize > 64 {
+		cfg.RedisPoolSize = 64
+	}
+	if cfg.MemoryLimitMB < 0 {
+		cfg.MemoryLimitMB = 768
+	}
+	if cfg.MaxConcurrentRequests <= 0 {
+		cfg.MaxConcurrentRequests = 32
+	}
+	if cfg.MaxConcurrentRequests > 256 {
+		cfg.MaxConcurrentRequests = 256
+	}
+	if cfg.MaxConcurrentUploads <= 0 {
+		cfg.MaxConcurrentUploads = 2
+	}
+	if cfg.MaxConcurrentUploads > 16 {
+		cfg.MaxConcurrentUploads = 16
+	}
+	if cfg.Upstream.MaxIdlePerHost <= 0 {
+		cfg.Upstream.MaxIdlePerHost = 8
+	}
+	if cfg.Upstream.MaxIdlePerHost > 64 {
+		cfg.Upstream.MaxIdlePerHost = 64
+	}
+	if cfg.Upstream.MaxConnsPerHost <= 0 {
+		cfg.Upstream.MaxConnsPerHost = 16
+	}
+	if cfg.Upstream.MaxConnsPerHost > 128 {
+		cfg.Upstream.MaxConnsPerHost = 128
+	}
+	if cfg.Upstream.MaxIdlePerHost > cfg.Upstream.MaxConnsPerHost {
+		cfg.Upstream.MaxIdlePerHost = cfg.Upstream.MaxConnsPerHost
+	}
+	if cfg.Upstream.MaxResponseBytes <= 0 {
+		cfg.Upstream.MaxResponseBytes = 16 << 20
+	}
+	if cfg.Upstream.MaxResponseBytes > 128<<20 {
+		cfg.Upstream.MaxResponseBytes = 128 << 20
+	}
+	return cfg, nil
+}
+
+func (c *Config) Keyring() map[string]string { return c.Security.Keyring }
+
+func (c *Config) SecretFor(keyID string) (string, bool) {
+	s, ok := c.Security.Keyring[keyID]
+	return s, ok
+}
+
+func env(dst *string, names ...string) {
+	for _, n := range names {
+		if v := os.Getenv(n); v != "" {
+			*dst = v
+			return
+		}
+	}
+}
+
+func envInt(dst *int, name string) {
+	if v := os.Getenv(name); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			*dst = n
+		}
+	}
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

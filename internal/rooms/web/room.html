@@ -1,0 +1,2260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#121212">
+<title>一起听 · AMBFQ</title>
+<style>
+  /* ── 配色取自 APP ui/theme/Color.kt（深色为默认，浅色跟随系统）── */
+  :root {
+    --primary: #C9C1FF;            --on-primary: #2E2860;
+    --primary-container: #454078;  --on-primary-container: #E7E1FF;
+    --secondary-container: #3E475F; --on-secondary-container: #D9E2FF;
+    --tertiary: #73D8E7;           --on-tertiary: #00363D;
+    --tertiary-container: #004F58; --on-tertiary-container: #96F0FA;
+    --background: #121212;         --on-background: #E5E1EA;
+    --surface: #121212;            --on-surface: #E5E1EA;
+    --surface-variant: #3C3C42;    --on-surface-variant: #C6C5D0;
+    --surface-container: #202024;  --surface-container-high: #2A2A2E;
+    --outline: #8E8E93;            --outline-variant: #3C3C42;
+    --error: #FFB4AB;              --on-error: #690005;
+    --accent: #4ADEDE;             /* BrandAccentDark / 封面取色位 */
+    --online: #34C759;             --scrim: rgba(0,0,0,.55);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --primary: #57509B;            --on-primary: #FFFFFF;
+      --primary-container: #E5DEFF;  --on-primary-container: #17104E;
+      --secondary-container: #D9E2FF; --on-secondary-container: #111A30;
+      --tertiary: #006874;           --on-tertiary: #FFFFFF;
+      --tertiary-container: #97F0FF; --on-tertiary-container: #001F24;
+      --background: #FAF8FF;         --on-background: #1B1B20;
+      --surface: #FAF8FF;            --on-surface: #1B1B20;
+      --surface-variant: #E6E1EC;    --on-surface-variant: #47464F;
+      --surface-container: #EFEDF4;  --surface-container-high: #E9E7EF;
+      --outline: #787680;            --outline-variant: #C9C5D0;
+      --error: #BA1A1A;              --on-error: #FFFFFF;
+      --accent: #006A6E;
+      --online: #34C759;             --scrim: rgba(0,0,0,.32);
+    }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background: var(--background); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--background); color: var(--on-surface);
+    min-height: 100vh; padding: 8px 16px 180px; font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+
+  /* ── 区块标题（APP：TypeScale.BodyLarge 15 + Bold，上下 padding 16/4）── */
+  h2 { font-size: 15px; font-weight: 700; padding: 16px 0 4px; }
+
+  /* ── 卡片（APP Surface：圆角 12dp，色 = surfaceVariant）── */
+  .card {
+    background: var(--surface-variant); border-radius: 12px; padding: 12px;
+    margin-bottom: 0;
+  }
+  .card.tappable { cursor: pointer; }
+  .card.tappable:active { filter: brightness(.94); }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: var(--on-surface-variant); }
+  .semibold { font-weight: 600; }
+
+  /* ── 房间号渐变卡（APP：primaryContainer → tertiaryContainer）── */
+  .roomcard {
+    border-radius: 16px; padding: 20px; text-align: center;
+    background: linear-gradient(135deg, var(--primary-container), var(--tertiary-container));
+    color: var(--on-primary-container);
+  }
+  .roomcard .label { font-size: 13px; opacity: .85; }
+  .roomid { font-size: 34px; font-weight: 800; letter-spacing: 4px; margin: 2px 0 4px; color: var(--on-tertiary-container); }
+  .roomcard .sub { font-size: 12px; opacity: .85; }
+
+  /* ── 入口卡（网页一起听 / 聊天）：图标 + 两行文字 + 右侧（开关/角标/箭头）── */
+  .entry { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; margin-top: 8px; }
+  .entry.web { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+  .entry.chat { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .entry .ico { width: 20px; height: 20px; flex: none; }
+  .entry .t1 { font-weight: 600; }
+  .entry .t2 { font-size: 12px; opacity: .75; margin-top: 1px; }
+  .badge {
+    min-width: 20px; height: 20px; border-radius: 10px; background: var(--error); color: var(--on-error);
+    font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 5px;
+  }
+
+  /* ── 成员头像堆叠（APP：头像 36dp、步进 20dp、在线环 2.5dp、>5 显示 +N）── */
+  .stack { display: flex; align-items: center; flex: none; }
+  .stack .av {
+    width: 36px; height: 36px; border-radius: 50%; flex: none; position: relative;
+    background: var(--surface-container-high); display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 600; color: var(--on-surface);
+    box-shadow: 0 0 0 2.5px var(--surface-variant);
+  }
+  .stack .av + .av { margin-left: -16px; }        /* 36dp 头像 / 步进 20dp → 重叠 16dp */
+  .stack .av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  .stack .av.online { box-shadow: 0 0 0 2.5px var(--online), 0 0 0 4px var(--surface-variant); }
+  .stack .more {
+    width: 36px; height: 36px; border-radius: 50%; margin-left: -16px; flex: none;
+    background: var(--surface-container-high); color: var(--on-surface-variant);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+    box-shadow: 0 0 0 2.5px var(--surface-variant);
+  }
+
+  /* ── 正在一起听：封面 44、进度、时间、逐字歌词行 ── */
+  .cover44 { width: 44px; height: 44px; border-radius: 8px; flex: none; background: var(--surface-container-high); object-fit: cover; }
+  .bar { height: 3px; border-radius: 2px; background: var(--outline-variant); overflow: hidden; margin-top: 10px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
+  .times { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--on-surface-variant); }
+  .lyric { margin-top: 8px; font-size: 14px; line-height: 1.45; max-height: 2.9em; overflow: hidden; }
+  /* 逐字高亮：每个字一个 span，颜色由 JS 按 smoothstep 进度写入（与 APP LyricParser.charProgress 同算法） */
+  .lyric span { transition: color .12s linear; }
+  .lyric span.hl { font-weight: 600; }
+
+  /* ── 听歌统计 ── */
+  .stats { display: flex; }
+  .stats > div { flex: 1; text-align: center; }
+  .stats .k { font-size: 12px; color: var(--on-surface-variant); }
+  .stats .v { font-weight: 700; margin-top: 2px; }
+  .rank { margin-top: 10px; }
+  .rank .rk { font-size: 12px; color: var(--on-surface-variant); margin-bottom: 2px; }
+  .rankitem { display: flex; gap: 8px; font-size: 13px; padding: 2px 0; }
+  .rankitem .idx { width: 18px; color: var(--on-surface-variant); flex: none; }
+
+  /* ── 搜索添加 ── */
+  input[type=text], input[type=password] {
+    width: 100%; font-family: inherit; font-size: 14px; color: var(--on-surface);
+    background: var(--surface-container-high); border: 1px solid transparent; border-radius: 12px;
+    padding: 11px 13px; outline: none;
+  }
+  input:focus { border-color: var(--primary); }
+  input::placeholder { color: var(--outline); }
+  .btn {
+    font-family: inherit; font-size: 14px; font-weight: 600; border: none; border-radius: 12px;
+    padding: 11px 16px; cursor: pointer; background: var(--primary); color: var(--on-primary);
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .5; }
+  .btn.ghost { background: var(--surface-container-high); color: var(--on-surface); }
+  .btn.sm { padding: 7px 12px; font-size: 12px; border-radius: 10px; }
+  .srcline { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--outline-variant); }
+  .srcline:last-child { border-bottom: none; }
+  .srcline .t { font-size: 14px; }
+  .srcline .s { font-size: 12px; color: var(--on-surface-variant); }
+
+  /* ── 播放队列：单列大卡（封面 60 + 左上角序号角标 + 元信息行）── */
+  .qcard {
+    display: flex; align-items: center; gap: 12px; padding: 12px;
+    border-radius: 14px; background: var(--surface-variant); margin-bottom: 8px;
+  }
+  .qcard.current { background: var(--primary-container); color: var(--on-primary-container); }
+  .qcard .artwrap { position: relative; flex: none; }
+  .qcard .art { width: 60px; height: 60px; border-radius: 10px; background: var(--surface-container-high); object-fit: cover; display: block; }
+  .qcard .num {
+    position: absolute; top: -5px; left: -5px; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--scrim); color: #fff; font-size: 11px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qcard.current .num { background: var(--accent); color: var(--on-tertiary); }
+  .qcard .name { font-weight: 600; }
+  .qcard .meta { font-size: 12px; color: var(--on-surface-variant); margin-top: 2px; }
+  .qcard.current .meta { color: var(--on-primary-container); opacity: .8; }
+
+  /* ── 底部聊天栏 ── */
+  /* ── 通用底部弹层（2026-09-13：聊天/成员/二维码/歌单/申请统一承载，对齐 APP 的 ModalBottomSheet）── */
+  .sheet { position: fixed; inset: 0; z-index: 60; }
+  .sheetmask { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); opacity: 0; transition: opacity .18s ease; }
+  .sheet.show .sheetmask { opacity: 1; }
+  .sheetpanel {
+    position: absolute; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto;
+    background: var(--surface-container); border-radius: 20px 20px 0 0;
+    padding: 8px 16px calc(14px + env(safe-area-inset-bottom));
+    max-height: 82vh; display: flex; flex-direction: column;
+    transform: translateY(100%); transition: transform .22s cubic-bezier(.2, .8, .2, 1);
+  }
+  .sheet.show .sheetpanel { transform: translateY(0); }
+  .sheethandle { width: 36px; height: 4px; border-radius: 2px; background: var(--outline-variant); margin: 0 auto 8px; }
+  .sheethead { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+  .sheetbody { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .chatlist { min-height: 120px; }
+  .chatbar { position: sticky; bottom: 0; background: var(--surface-container); padding-top: 8px; }
+  /* 消息气泡：对齐 APP ChatSheet（他人左侧带头像，自己在右侧） */
+  .msg { display: flex; gap: 8px; font-size: 13px; padding: 4px 0; align-items: flex-start; }
+  .msg.mine { flex-direction: row-reverse; }
+  .msg .mav {
+    width: 30px; height: 30px; border-radius: 50%; flex: none; object-fit: cover;
+    background: var(--surface-container-high); display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600; overflow: hidden;
+  }
+  .msg .bubble {
+    max-width: 72%; padding: 7px 11px; border-radius: 14px; line-height: 1.4;
+    background: var(--surface-container-high); word-break: break-word;
+  }
+  .msg.mine .bubble { background: var(--primary-container); color: var(--on-primary-container); }
+  /* 语音消息条（2026-09-24）：喇叭 + 波形 + 时长，点击播放/停止 */
+  .msg .bubble.voice {
+    display: flex; align-items: center; gap: 7px; cursor: pointer;
+    user-select: none; -webkit-user-select: none;
+  }
+  .msg .bubble.voice:active { opacity: .8; }
+  .msg .bubble.voice .vico { font-size: 12px; line-height: 1; }
+  .msg .bubble.voice .vsec { font-size: 11px; opacity: .8; margin-left: auto; }
+  /* 波形：中间高两边低，播放中高亮（与 APP 语音条同观感） */
+  .msg .bubble.voice .vwave {
+    display: inline-block; width: 34px; height: 14px; flex: none;
+    background-image: repeating-linear-gradient(to right,
+      currentColor 0 2px, transparent 2px 5px);
+    -webkit-mask-image: linear-gradient(to right,
+      transparent 0, #000 22%, #000 78%, transparent 100%);
+    mask-image: linear-gradient(to right,
+      transparent 0, #000 22%, #000 78%, transparent 100%);
+    opacity: .55; border-radius: 2px;
+  }
+  .msg .bubble.voice.playing .vwave { opacity: .95; }
+  .msg .meta { font-size: 10px; color: var(--on-surface-variant); margin-bottom: 2px; }
+  /* 队列操作（2026-09-13：移除 / 房主拖动排序） */
+  .qcard .acts { display: flex; gap: 6px; flex: none; align-items: center; }
+  .qcard .iconbtn {
+    width: 30px; height: 30px; border-radius: 8px; border: none; cursor: pointer;
+    background: var(--surface-container-high); color: var(--on-surface);
+    font-size: 14px; line-height: 1; display: flex; align-items: center; justify-content: center;
+  }
+  .qcard .iconbtn:active { transform: scale(.95); }
+  .qcard .drag { cursor: grab; touch-action: none; }
+  .qcard.dragging { opacity: .85; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); position: relative; z-index: 5; }
+  .qcard.dropbefore { box-shadow: inset 0 2px 0 0 var(--accent); }
+  .qcard.dropafter { box-shadow: inset 0 -2px 0 0 var(--accent); }
+  /* 点歌申请（房主）*/
+  .reqbar {
+    display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 12px;
+    border-radius: 12px; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 13px;
+  }
+  .toast {
+    position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%) translateY(16px);
+    background: var(--surface-container-high); color: var(--on-surface); border-radius: 12px;
+    padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .2s, transform .2s;
+    pointer-events: none; max-width: 86vw; z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .hide { display: none !important; }
+  .divider { height: 1px; background: var(--outline-variant); margin: 10px 0; }
+
+  /* 收听模式提示条 / 自由收听控制（2026-09-13：房主掉线 → 本地自由收听；房主回来 → 可点恢复跟随） */
+  .syncbar {
+    display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 12px;
+    border-radius: 12px; background: var(--secondary-container); color: var(--on-secondary-container);
+    font-size: 13px;
+  }
+  .syncbar .txt { flex: 1; min-width: 0; line-height: 1.35; }
+  .syncbar .ico { flex: none; }
+  .freebar { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; }
+  .freebar .pill {
+    flex: none; font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: var(--tertiary-container); color: var(--on-tertiary-container);
+  }
+  .qcard.playable { cursor: pointer; }
+  .qcard.playable:active { filter: brightness(.94); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- ══ 加入页 ══ -->
+  <div id="joinView" class="hide">
+    <div class="roomcard" style="margin-bottom:12px">
+      <div class="label">一起听 · 房间号</div>
+      <div class="roomid" id="joinRoomId">------</div>
+      <div class="sub">与 APP 端同步听歌 · 可聊天</div>
+    </div>
+    <div class="card">
+      <div class="semibold" style="margin-bottom:10px">你的昵称</div>
+      <input id="nickInput" type="text" maxlength="20" placeholder="输入昵称后加入" autocomplete="off">
+      <div style="height:10px"></div>
+      <button class="btn" id="joinBtn" style="width:100%">加入一起听</button>
+      <div class="muted" style="font-size:12px;margin-top:8px" id="joinHint">加入后会出现在房间成员列表里</div>
+      <div class="divider"></div>
+      <div class="row">
+        <button class="btn ghost sm" id="loginToggle">用账户登录</button>
+        <span class="muted" style="font-size:12px" id="loginHint">登录后头像/昵称与 APP 同步，可点歌</span>
+      </div>
+      <div id="loginBox" class="hide" style="margin-top:10px">
+        <input id="userInput" type="text" placeholder="账户用户名" autocomplete="username">
+        <div style="height:8px"></div>
+        <input id="passInput" type="password" placeholder="密码" autocomplete="current-password">
+        <div style="height:10px"></div>
+        <div class="row">
+          <button class="btn grow" id="doLoginBtn">登录</button>
+          <button class="btn ghost" id="cancelLoginBtn">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 房间主界面（结构/顺序对齐 APP ui/RoomContent.kt）══ -->
+  <div id="mainView" class="hide">
+    <!-- 房间号卡 -->
+    <div class="roomcard">
+      <div class="label">房间号</div>
+      <div class="roomid" id="roomIdText">------</div>
+      <div class="sub" id="roomRole">跟随房主播放中</div>
+      <div style="height:10px"></div>
+      <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">
+        <span class="muted" style="font-size:12px;color:inherit;opacity:.8" id="memberCount"></span>
+        <button class="btn ghost sm" id="qrBtn">二维码</button>
+        <button class="btn ghost sm" id="copyRoomBtn">复制房号</button>
+        <button class="btn ghost sm" id="leaveBtn">退出</button>
+      </div>
+    </div>
+
+    <!-- 网页一起听卡（APP 同款 tertiaryContainer） -->
+    <div class="entry web">
+      <span class="ico">🌐</span>
+      <div class="grow">
+        <div class="t1">网页一起听</div>
+        <div class="t2" id="webHint">已开启 · 可在浏览器里一起听</div>
+      </div>
+      <span class="muted" id="ownerTag" style="font-size:11px">房主</span>
+    </div>
+
+    <!-- 点歌申请提示条（房主可见，2026-09-13：网页访客点歌需房主逐个授权） -->
+    <div id="reqBar" class="reqbar hide">
+      <span class="ico">🔔</span>
+      <div class="txt grow" id="reqText"></div>
+      <button class="btn ghost sm" id="reqBtn">处理</button>
+    </div>
+
+    <!-- 收听模式提示条（2026-09-13）：房主离线 ≥45s → 提示已切自由收听；房主回来 → 提示可恢复跟随 -->
+    <div id="syncBar" class="syncbar hide">
+      <span class="ico" id="syncIco">⚠️</span>
+      <div class="txt" id="syncText"></div>
+      <button class="btn ghost sm hide" id="resumeBtn">回到跟随</button>
+    </div>
+
+    <!-- 聊天入口卡（APP 同款 secondaryContainer + 未读角标） -->
+    <div class="entry chat" id="chatEntry">
+      <span class="ico">💬</span>
+      <div class="grow">
+        <div class="t1">房间聊天</div>
+        <div class="t2" id="chatHint">与房间成员实时交流</div>
+      </div>
+      <span class="badge hide" id="chatUnread">0</span>
+    </div>
+
+    <!-- 成员 -->
+    <h2 id="membersTitle">成员（0）</h2>
+    <div class="card tappable" id="membersCard">
+      <div class="row">
+        <div class="stack" id="avatarStack"></div>
+        <div class="grow" style="margin-left:12px">
+          <div class="semibold" id="membersLine">0 位成员</div>
+          <div class="muted" style="font-size:11px" id="onlineLine">0 人在线</div>
+        </div>
+      </div>
+      <div id="memberList" class="hide" style="margin-top:10px"></div>
+    </div>
+
+    <!-- 正在一起听 -->
+    <h2>正在一起听</h2>
+    <div class="card">
+      <div class="row">
+        <img class="cover44" id="cover" alt="">
+        <div class="grow">
+          <div class="semibold ellipsis" id="songName">等待房主播放…</div>
+          <div class="muted ellipsis" style="font-size:13px" id="songArtist"></div>
+        </div>
+        <button class="btn ghost sm" id="startBtn" title="开始/恢复收听">▶ 收听</button>
+      </div>
+      <div class="bar"><i id="progressBar"></i></div>
+      <div class="times"><span id="posText">00:00</span><span id="durText">00:00</span></div>
+      <div class="lyric" id="lyricLine"></div>
+      <div class="muted hide" id="audioHint" style="font-size:11px;margin-top:6px"></div>
+
+        <!-- 自由收听控制（2026-09-13，仅房主离线时出现）：走本地播放、不写服务端状态 →
+             与 APP 端不抢播放控制，也不影响房里其他人的收听。 -->
+        <div id="freeBar" class="freebar hide">
+          <span class="pill">自由收听</span>
+          <button class="btn ghost" id="freePrevBtn" title="上一首（本地）">⏮</button>
+          <button class="btn" id="freeToggleBtn" title="播放/暂停（本地）">播放</button>
+          <button class="btn ghost" id="freeNextBtn" title="下一首（本地）">⏭</button>
+        </div>
+
+      <!-- 房主控场（登录且为房主时显示；服务端 update.php 校验 owner_uid） -->
+      <div id="ownerControls" class="hide">
+        <div class="divider"></div>
+        <div class="row" style="justify-content:center;gap:10px">
+          <button class="btn ghost" id="prevBtn">⏮ 上一首</button>
+          <button class="btn" id="toggleBtn">播放/暂停</button>
+          <button class="btn ghost" id="nextBtn">下一首 ⏭</button>
+        </div>
+        <div class="row" style="margin-top:10px;gap:8px">
+          <input id="seekInput" type="range" min="0" max="1000" value="0" step="1" style="flex:1">
+          <button class="btn ghost sm" id="seekBtn">跳转</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 听歌统计 -->
+    <h2>听歌统计</h2>
+    <div class="card">
+      <div class="stats">
+        <div><div class="k">累计时长</div><div class="v" id="statDuration">00:00</div></div>
+        <div><div class="k">累计听歌</div><div class="v" id="statCount">0 首</div></div>
+      </div>
+      <div class="rank hide" id="rankBox">
+        <div class="rk">播放排行</div>
+        <div id="rankList"></div>
+      </div>
+    </div>
+
+    <!-- 搜索添加（2026-09-13：未登录也能搜索并本地试听；「点歌」需房主授权） -->
+    <h2 id="orderTitle">搜索歌曲</h2>
+    <div id="orderSection">
+      <div class="row">
+        <input id="searchInput" type="text" placeholder="搜索歌曲…" autocomplete="off">
+        <button class="btn" id="searchBtn" style="flex:none">搜索</button>
+      </div>
+      <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+        <button class="btn ghost sm" id="srcQQ">QQ 音乐</button>
+        <button class="btn ghost sm" id="srcWY">网易云</button>
+        <button class="btn ghost sm" id="fromPlaylistBtn">从歌单添加</button>
+        <span class="muted" style="font-size:12px" id="srcHint"></span>
+      </div>
+      <div class="row hide" id="orderPermBar" style="margin-top:8px;gap:8px">
+        <span class="muted grow" style="font-size:12px" id="orderPermHint"></span>
+        <button class="btn sm" id="orderPermBtn">申请点歌</button>
+      </div>
+      <div id="searchResults"></div>
+    </div>
+
+    <!-- 播放队列 -->
+    <h2 id="queueTitle">播放队列</h2>
+    <div id="queue"></div>
+  </div>
+</div>
+
+<!-- 通用底部弹层（2026-09-13：聊天 / 成员 / 二维码 / 从歌单添加 / 点歌申请统一承载，对齐 APP ModalBottomSheet） -->
+<div id="sheet" class="sheet hide">
+  <div class="sheetmask" id="sheetMask"></div>
+  <div class="sheetpanel" role="dialog" aria-modal="true">
+    <div class="sheethandle"></div>
+    <div class="sheethead">
+      <div class="grow">
+        <div class="semibold" id="sheetTitle">标题</div>
+        <div class="muted" style="font-size:12px" id="sheetSub"></div>
+      </div>
+      <button class="btn ghost sm" id="sheetClose">关闭</button>
+    </div>
+    <div class="sheetbody" id="sheetBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  var BASE = {{.Base}};
+  var API = BASE + "/api.php";
+  var ROOM = {{.Room}};
+  var ORIGIN = {{.Origin}} || location.origin;
+  var LS_KEY = "coomi_web_listen_" + ROOM;
+  var DEFAULT_WINDOW_MS = 260;     // 与 APP LyricParser.DEFAULT_WINDOW_MS 一致
+  var LYRIC_LOOKAHEAD_MS = 8000;   // 末行兜底窗口（判空行用）
+
+  /* ── 同步与自由收听参数（2026-09-13）─────────────────────────────────────
+     ① 进度跳动根因：status 只回「位置」不回「位置时间」，前端此前用「收到响应的本地时刻」
+        当推演基准 → 每次轮询把基准重置到 now，而 position 是上一次上报（最多早 3s）的值，
+        于是显示值停滞/超前交替；配合 5s 硬 seek 阈值 → 音频被反复拉回（听感就是"跳动"）。
+        现在服务端回 position_at / server_time（毫秒），前端按服务端时基推演，与上报周期解耦；
+        音频偏差改用**播放速率软校正**，只有真跳变（>DRIFT_MAX_MS）才硬 seek。
+     ② 房主掉线：服务端 online 判据是 30s，网页端留缓冲后按 45s 切换「自由收听」；
+        房主回来要连续 OWNER_BACK_TICKS 次轮询在线才算数（滞回），且必须用户点按钮才恢复跟随
+        —— 否则阈值边界会反复在"跟随/自由"之间横跳。 */
+  var OFFLINE_FREE_SEC = 45;        // 房主离线多少秒后切自由收听（用户口径 45s）
+  var OWNER_BACK_TICKS = 2;         // 房主连续在线 N 次轮询（3s×2）才提示「已回来」
+  var DRIFT_SOFT_MS = 400;          // 偏差 ≤400ms 不动（人耳无感）
+  var DRIFT_MAX_MS = 6000;          // 偏差 >6s = 真跳变（切歌/房主拖进度）→ 硬 seek
+  var RATE_SLOW = 0.97;             // 软校正：音频超前 → 放慢 3%
+  var RATE_FAST = 1.03;             // 软校正：音频落后 → 加快 3%
+  var SYNC_MAX_ELAPSED_MS = 60000;  // 服务端时间戳异常保护（最多按 60s 推演）
+
+  var state = {
+    uid: "", name: "", joined: false,
+    token: "", listenId: "", nickname: "", avatar: "", username: "", bio: "",
+    isOwner: false, isAccount: false,
+    songKey: "", audioReady: false, unlocked: false, lastStatus: null,
+    shownMs: 0, seekCoolUntil: 0, lastSeekAt: 0,
+    // 2026-09-13：当前已加载到 audio 的歌曲 key（跟随模式切歌据此判断是否需要重载）
+    audioKey: "",
+    // 2026-09-13：服务端时钟偏移（毫秒；本地时间 + offset = 服务端时间）
+    clockOffset: 0, clockReady: false,
+    // 2026-09-13 自由收听（房主离线）状态：free 模式完全走本地播放，不写服务端
+    listenMode: "follow", ownerBackTicks: 0, ownerBackPending: false,
+    freeIdx: 0, freePlaying: false, freeMs: 0, freeTickAt: 0, freeSongKey: "", freeSong: null,
+    durationMs: 0,
+    lyrics: [], lyricKey: "", lyricSpanEls: null, lyricLineIdx: -2,
+    timer: null, hbTimer: null, tickTimer: null,
+    chatLastKey: "", unread: 0, chatOpen: false,
+    // 2026-09-24：语音消息播放状态（同一时刻只播一条；voiceAudio 独立于"一起听"的 audio 元素）
+    voiceKey: null, voiceAudio: null, voiceTimer: null,
+    // 2026-09-13：通用弹层（聊天/成员/二维码/歌单/申请）当前类型；"" = 关闭
+    sheet: "", dragging: false, library: null, libraryLoading: false
+  };
+  function $(id) { return document.getElementById(id); }
+
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(t._t);
+    t._t = setTimeout(function () { t.classList.remove("show"); }, 2600);
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function fmt(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  /** 发出请求；已登录时附带账户 token（服务端据此识别账户身份） */
+  function apiFetch(pathAndQuery, init) {
+    init = init || {};
+    var headers = Object.assign({}, init.headers || {});
+    if (state.token) headers["Authorization"] = "Bearer " + state.token;
+    return fetch(ORIGIN ? (ORIGIN + pathAndQuery) : pathAndQuery, Object.assign({}, init, { headers: headers }));
+  }
+  function api(action, params, opt) {
+    var q = new URLSearchParams(Object.assign({ action: action }, params || {}));
+    var init = Object.assign({}, opt || {});
+    // api() 的历史调用用 query 传参（服务端 $_REQUEST 读取）；POST 时保持空 body，
+    // 签名原文里的 body 与之一致（"" → SHA256 空串），故不改动调用方语义。
+    return apiFetch(API.replace(ORIGIN, "") + "?" + q.toString(), init)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.code === 0) return j.data;
+        var e = new Error((j && j.msg) || "请求失败");
+        e.code = j ? j.code : -1;
+        throw e;
+      });
+  }
+
+  /* ══ 差量渲染核心（修「反复跳动」）════════════════════════════════════════
+     旧实现：每次轮询 元素.innerHTML = ... → 图片重新加载（闪烁）、滚动复位、
+     列表高度抖动。reconcile 保证：同 key 复用同一 DOM 节点，只写变化的内容。 */
+  function reconcile(container, items, keyOf, create, update) {
+    var existing = {};
+    for (var i = 0; i < container.children.length; i++) {
+      var ch = container.children[i];
+      if (ch.dataset && ch.dataset.key) existing[ch.dataset.key] = ch;
+    }
+    var used = {};
+    items.forEach(function (item, idx) {
+      var key = keyOf(item, idx);
+      var node = existing[key];
+      if (!node) { node = create(item); node.dataset.key = key; }
+      update(node, item, idx, !existing[key]);
+      used[key] = true;
+      if (container.children[idx] !== node) {
+        container.insertBefore(node, container.children[idx] || null);
+      }
+    });
+    // 删除已不存在的节点（先收集再删，避免遍历中修改集合）。
+    // 同时清掉 .hint 提示节点（"搜索中…/没有找到/队列为空"这类临时内容）——
+    // 它们没有业务 key，不主动清会残留（旧版 innerHTML 全量重建时天然被覆盖，差量渲染必须显式处理）。
+    var dead = [];
+    for (var j = 0; j < container.children.length; j++) {
+      var c = container.children[j];
+      if (c.classList && c.classList.contains("hint")) { dead.push(c); continue; }
+      if (c.dataset && c.dataset.key && !used[c.dataset.key]) dead.push(c);
+    }
+    dead.forEach(function (n) { n.remove(); });
+  }
+  /* ══ 通用底部弹层（2026-09-13，对齐 APP ModalBottomSheet）════════════════
+     聊天 / 成员 / 二维码 / 从歌单添加 / 点歌申请 共用一套容器：
+     点击遮罩或「关闭」收起；轮询时若弹层未开，对应渲染函数直接跳过（不重建 DOM → 不闪）。 */
+  var sheetRender = null;    // 当前弹层的渲染函数(d) —— 每轮 poll 后重绘（保持内容实时）
+  function openSheet(kind, title, sub, bodyHtml, afterRender) {
+    state.sheet = kind;
+    setText($("sheetTitle"), title);
+    setText($("sheetSub"), sub || "");
+    $("sheetBody").innerHTML = bodyHtml;
+    sheetRender = afterRender || null;
+    $("sheet").classList.remove("hide");
+    // 下一帧加 .show 触发过渡（直接同帧改两个 class 会被浏览器合并、没有动画）
+    requestAnimationFrame(function () { $("sheet").classList.add("show"); });
+    if (state.lastStatus && sheetRender) sheetRender(state.lastStatus);
+  }
+  function closeSheet() {
+    if (!state.sheet) return;
+    state.sheet = ""; sheetRender = null; state.chatOpen = false;
+    // 关面板即停语音：不留在后台继续响（与 APP 侧 ChatSheet 收起释放播放器同口径）
+    stopVoice();
+    $("sheet").classList.remove("show");
+    setTimeout(function () { if (!state.sheet) $("sheet").classList.add("hide"); }, 200);
+  }
+  /** 弹层开着时随轮询刷新内容（差量渲染，保持滚动位置） */
+  function renderSheet(d) {
+    if (!state.sheet || !sheetRender || !d) return;
+    sheetRender(d);
+  }
+  function copyText(text, okMsg) {
+    var done = function () { toast(okMsg || "已复制"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { legacyCopy(text, done); });
+    } else legacyCopy(text, done);
+  }
+  function legacyCopy(text, done) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy");
+      ta.remove(); done();
+    } catch (e) { toast("复制失败，请长按选择"); }
+  }
+  function roomUrl() { return location.origin + BASE + "/room/?r=" + ROOM; }
+
+  /** 只在 src 真变化时赋值 —— 避免同 URL 重设导致图片重新解码（闪烁/跳动的直接来源） */
+  function setImg(img, url) {
+    var next = url || "";
+    if (img.getAttribute("src") !== next) {
+      if (next) img.setAttribute("src", next); else img.removeAttribute("src");
+    }
+  }
+  function setText(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+  function setWidth(el, pct) {
+    var v = pct.toFixed(2) + "%";
+    if (el.style.width !== v) el.style.width = v;
+  }
+
+  /* ── 身份 ── */
+  function loadIdentity() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      return o && (o.uid || o.listenId) ? o : null;
+    } catch (e) { return null; }
+  }
+  function saveIdentity() {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        uid: state.uid, name: state.name, token: state.token, listenId: state.listenId,
+        nickname: state.nickname, avatar: state.avatar, username: state.username, bio: state.bio
+      }));
+    } catch (e) {}
+  }
+
+  /** join 参数与 APP RoomApi.joinRoom 完全一致（listen_id + avatar + username + bio） */
+  function join(name) {
+    var uid = state.uid || ("web" + Math.random().toString(36).slice(2, 11));
+    state.uid = uid; state.name = name;
+    return api("join", {
+      room: ROOM, name: name, uid: uid, web: "1",
+      listen_id: state.listenId || "", avatar: state.avatar || "",
+      username: state.username || "", bio: state.bio || ""
+    }, { method: "POST" }).then(function (data) {
+      state.joined = true; saveIdentity();
+      enterMain(data);
+    });
+  }
+
+  function accountLogin(username, password) {
+    return apiFetch(BASE + "/Accounts/api.php?action=login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: username, password: password })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || j.code !== 0 || !j.token) throw new Error((j && j.message) || "登录失败");
+      var u = j.user || {};
+      if (!u.listenId) throw new Error("账户缺少一起听 ID");
+      state.token = j.token;
+      state.listenId = String(u.listenId).toUpperCase();
+      state.nickname = u.nickname || u.username || username;
+      state.username = u.username || "";
+      state.avatar = u.avatar || "";
+      state.bio = u.bio || "";
+      state.uid = "a_" + state.listenId;   // 与 APP 派生规则一致
+      state.name = state.nickname;
+      saveIdentity();
+      return state.nickname;
+    });
+  }
+
+  /** 登录态 UI 同步：只在值真变化时改 DOM（否则每 3s 轮询都会轻微抖动） */
+  function applyLoginUi() {
+    var logged = !!state.listenId;
+    setText($("loginToggle"), logged ? ("已登录：" + state.nickname) : "用账户登录");
+    setText($("loginHint"), logged
+      ? ("头像/昵称已与 APP 同步" + (state.isOwner ? " · 你是房主，可控场" : "") + " · 可点歌")
+      : "登录后头像/昵称与 APP 同步，可点歌");
+    $("loginBox").classList.add("hide");
+    // 2026-09-13：搜索区不再要求登录——未登录也能搜索并**本地试听**（不占队列、不影响 APP）；
+    // 「点歌」按钮按房主授权状态切换（申请点歌 / 等待批准 / 直接点歌）。
+    $("orderTitle").textContent = logged ? "搜索添加歌曲" : "搜索歌曲（可试听）";
+    $("fromPlaylistBtn").classList.toggle("hide", !logged);
+    $("ownerControls").classList.toggle("hide", !(logged && state.isOwner));
+    $("ownerTag").classList.toggle("hide", !state.isOwner);
+    if (state.isOwner) setText($("roomRole"), "你是房主 · 播放与队列将同步给所有人");
+    applyModeUi();   // 2026-09-13：自由收听/提示条状态以模式机为准，覆盖上面的角色文案
+  }
+
+  /** 登录后切换到账户身份（旧的访客 uid 先退房，避免同一人占两个名额） */
+  function switchIdentityAfterLogin(oldUid) {
+    if (!state.joined) { applyLoginUi(); return Promise.resolve(); }
+    var newUid = state.uid;
+    return api("leave", { room: ROOM, uid: oldUid }, { method: "POST" })
+      .catch(function () {})
+      .then(function () {
+        state.joined = false; state.uid = newUid;
+        return join(state.name);
+      })
+      .then(function () {
+        applyLoginUi();
+        toast(state.isOwner ? "已用账户身份加入（房主，可控场）" : "已用账户身份加入（可点歌）");
+      });
+  }
+
+  function enterMain(data) {
+    $("joinView").classList.add("hide");
+    $("mainView").classList.remove("hide");
+    setText($("roomIdText"), ROOM);
+    applyModeUi();
+    render(data);
+    startTimers();
+  }
+
+  function startTimers() {
+    stopTimers();
+    state.timer = setInterval(poll, 3000);
+    // 心跳 10s：服务端 incr 硬上限 10/次（报 20 会被砍半 → 听歌时长少算），仅播放中累计
+    state.hbTimer = setInterval(heartbeat, 10000);
+    state.tickTimer = setInterval(tick, 250);
+  }
+  function stopTimers() {
+    ["timer", "hbTimer", "tickTimer"].forEach(function (k) {
+      if (state[k]) clearInterval(state[k]);
+      state[k] = null;
+    });
+  }
+  function heartbeat() {
+    if (!state.joined) return;
+    // 2026-09-13：自由收听时"是否在播"以本地为准（房主已离线，其状态不再代表本机在听歌）
+    var playing = state.listenMode === "free"
+      ? (state.unlocked && !!audio.src && !audio.paused)
+      : !!(state.lastStatus && state.lastStatus.playing);
+    api("heartbeat", { room: ROOM, uid: state.uid, incr: playing ? 10 : 0 }, { method: "POST" })
+      .catch(function () {});
+  }
+  function poll() {
+    if (!state.joined) return;
+    var t0 = Date.now();
+    api("status", { room: ROOM, uid: state.uid })
+      .then(function (d) {
+        var t1 = Date.now();
+        // 2026-09-13：用「请求发出/响应到达的中点」作本地参考点估算服务端时钟偏移
+        //（误差≈RTT/2 互相抵消），进度推演与服务端同一时基，不再受网络延迟影响。
+        if (d && d.server_time) {
+          state.clockOffset = nextClockOffset(state.clockOffset, d.server_time - (t0 + t1) / 2, state.clockReady);
+          state.clockReady = true;
+        }
+        if (d && d.web_enabled === false) { stopTimers(); state.joined = false; toast("房主已关闭网页一起听"); return; }
+        render(d);
+      })
+      .catch(function (e) {
+        if (e.code === 2 || e.code === 4) {
+          stopTimers(); state.joined = false;
+          toast(e.code === 2 ? "房间已结束或过期" : "你已被移出房间");
+        }
+      });
+  }
+
+  /* ══ 收听模式：房主离线 → 自由收听（2026-09-13）════════════════════════════════
+     设计约束：**网页端不写服务端播放状态**（服务端 update.php 只允许 owner_uid 写）。
+     所以"自由收听"= 本地播放控制：房主离线后网页可自行播放/暂停/切上一首下一首（用房间队列），
+     既不与 APP 端抢控制，也不影响房里其他人的收听；房主回来后由用户点按钮决定是否恢复跟随。 */
+  /** 每轮 status 后推进模式机 */
+  function syncListenMode(d, serverNow) {
+    var ownerOnline = false;
+    (d.members || []).forEach(function (m) { if (m.is_owner) ownerOnline = !!m.online; });
+    var step = nextListenMode(state.listenMode, state.ownerBackTicks, ownerOfflineSec(d.members, serverNow), ownerOnline);
+    state.ownerBackTicks = step.backTicks;
+    if (step.event === "offline") {
+      enterFreeMode();
+      toast("房主已离线，已切换为自由收听");
+    } else if (step.event === "owner_back" && !state.ownerBackPending) {
+      state.ownerBackPending = true;
+      applyModeUi();
+    }
+  }
+  /** 进入自由收听：以当前播放歌曲在队列中的位置作为本地起点（进度从跟随值接续，不跳回 0） */
+  function enterFreeMode() {
+    if (state.listenMode === "free") return;
+    state.listenMode = "free";
+    state.ownerBackPending = false;
+    var q = freeQueue(), cur = state.last ? state.last.key : "", found = -1;
+    for (var i = 0; i < q.length; i++) {
+      if ((q[i].source + ":" + q[i].id) === cur) { found = i; break; }
+    }
+    state.freeIdx = found >= 0 ? found : 0;
+    state.freeSongKey = cur;
+    state.freeSong = null;
+    state.freePlaying = !!(state.last && state.last.playing);
+    state.freeMs = followDisplayMs();
+    state.freeTickAt = Date.now();
+    applyModeUi();
+    // 2026-09-13：进入自由收听时把音频切回房主正在播的歌（此前自由播放/试听的歌不应继续响）
+    var st = state.lastStatus;
+    if (st && st.song && state.unlocked
+        && shouldReloadAudio("follow", state.audioKey, st.song.source + ":" + st.song.id, !!audio.src)) {
+      loadAudio(st.song);
+    }
+  }
+  /** 退出自由收听（用户点「回到跟随」）：落到房主当前进度 */
+  function exitFreeMode() {
+    if (state.listenMode !== "free") return;
+    state.listenMode = "follow";
+    state.ownerBackTicks = 0;
+    state.ownerBackPending = false;
+    state.shownMs = state.last
+      ? syncTargetMs(state.last.position, state.last.positionAt, state.last.playing, Date.now() + state.clockOffset)
+      : 0;
+    setRate(1);
+    applyModeUi();
+    // 2026-09-13：回到跟随时音频可能还停在自由收听的歌上 → 按 key 重载房主当前歌
+    var st = state.lastStatus;
+    if (st && st.song && state.unlocked
+        && shouldReloadAudio("follow", state.audioKey, st.song.source + ":" + st.song.id, !!audio.src)) {
+      loadAudio(st.song);
+    } else if (state.unlocked) {
+      seekAudio(true);
+    }
+    toast("已回到跟随房主");
+  }
+  /** 模式相关 UI（提示条 / 自由控制条 / 房间角色文案）——只在值真变化时改 DOM */
+  function applyModeUi() {
+    var free = state.listenMode === "free", bar = $("syncBar");
+    if (!free) {
+      bar.classList.add("hide");
+      setText($("roomRole"), state.isOwner ? "你是房主 · 播放与队列将同步给所有人" : "跟随房主播放中");
+    } else {
+      bar.classList.remove("hide");
+      if (state.ownerBackPending) {
+        setText($("syncIco"), "✅");
+        setText($("syncText"), "房主已回来。点右侧按钮回到跟随房主的进度（不会自动打断你正在听的歌）");
+        $("resumeBtn").classList.remove("hide");
+        setText($("roomRole"), "自由收听中 · 房主已回来");
+      } else {
+        setText($("syncIco"), "⚠️");
+        setText($("syncText"), "房主已离线超过 " + OFFLINE_FREE_SEC + " 秒：已切换为自由收听（本地播放，不影响 APP 端）");
+        $("resumeBtn").classList.add("hide");
+        setText($("roomRole"), "自由收听中 · 房主离线");
+      }
+    }
+    $("freeBar").classList.toggle("hide", !free);
+    setText($("freeToggleBtn"), state.freePlaying ? "暂停" : "播放");
+  }
+  function freeQueue() { return (state.lastStatus && state.lastStatus.queue) || []; }
+  /** 自由收听本地播放（不改服务端状态）：idx 支持越界回绕 */
+  function freePlay(idx) {
+    var q = freeQueue();
+    if (!q.length) { toast("房间队列为空，暂时没有可播的歌"); return; }
+    var n = q.length;
+    state.freeIdx = ((idx % n) + n) % n;
+    var song = q[state.freeIdx];
+    state.freeSongKey = song.source + ":" + song.id;
+    state.freeSong = song;
+    state.durationMs = (song.duration || 0) * 1000;
+    state.freeMs = 0;
+    state.freeTickAt = Date.now();
+    state.freePlaying = true;
+    loadLyrics(song);
+    loadAudio(song);
+    applyModeUi();
+    if (!state.unlocked) toast("点「▶ 收听」解锁后即可在浏览器播放");
+  }
+  /** 自由收听：直接本地播放一首歌（搜索试听用；不入队、不写服务端） */
+  function freePlaySong(song) {
+    if (!song || !song.id) return;
+    var s2 = {
+      id: song.id, source: song.source || searchSource, name: song.name || "",
+      artist: song.artist || "", album: song.album || "", cover: song.cover || "",
+      duration: song.duration || 0
+    };
+    state.freeSongKey = s2.source + ":" + s2.id;
+    state.freeSong = s2;
+    state.durationMs = (s2.duration || 0) * 1000;
+    state.freeMs = 0;
+    state.freeTickAt = Date.now();
+    state.freePlaying = true;
+    loadLyrics(s2);
+    loadAudio(s2);
+    applyModeUi();
+    if (!state.unlocked) toast("点「▶ 收听」解锁后即可在浏览器播放");
+  }
+  function freeToggle() {
+    state.freePlaying = !state.freePlaying;
+    state.freeTickAt = Date.now();
+    applyModeUi();
+    freeSync();
+  }
+
+  /* ══ 渲染 ══ */
+  function render(d) {
+    if (!d) return;
+    state.lastStatus = d;
+    var wasOwner = state.isOwner;
+    state.isOwner = !!(d.owner && d.owner === state.uid);
+    if (wasOwner !== state.isOwner) applyLoginUi();
+    var me = (d.members || []).filter(function (m) { return m.uid === state.uid; })[0];
+    state.isAccount = !!(me && me.is_account);
+
+    // 播放状态快照（音频/进度用）
+    var serverNow = Date.now() + state.clockOffset;
+    var song = d.song;
+    var key = song ? (song.source + ":" + song.id) : "";
+    var songChanged = key !== state.songKey;
+    if (songChanged) {
+      state.songKey = key; state.audioReady = false;
+      // 自由收听时歌词跟本地播放的歌（此时房主切歌不应覆盖网页歌词）
+      if (state.listenMode !== "free") loadLyrics(song);
+    }
+    state.durationMs = ((state.listenMode === "free" && state.freeSong)
+      ? (state.freeSong.duration || 0) : (song ? (song.duration || 0) : 0)) * 1000;
+    state.last = {
+      key: key, position: d.position || 0, positionAt: d.position_at || 0,
+      playing: !!d.playing, at: Date.now(), duration: song ? (song.duration || 0) : 0
+    };
+    if (songChanged && state.listenMode === "follow" && state.unlocked
+        && shouldReloadAudio("follow", state.audioKey, key, !!audio.src)) {
+      // 2026-09-13（用户反馈「APP 切歌后网页显示切了、音频没切」）：跟随模式切歌必须重载音频源。
+      // 未解锁前不预加载（浏览器自动播放策略下无意义，省流量），点「▶ 收听」时按 key 补加载。
+      loadAudio(song);
+    }
+    if (songChanged && state.listenMode === "follow") {
+      // 切歌：用服务端时基直接落位（旧写法是 position + 旧的本地经过时间，天然错位）
+      state.shownMs = syncTargetMs(state.last.position, state.last.positionAt, state.last.playing, serverNow);
+    }
+    // 收听模式机（房主离线 → 自由收听；回来 → 提示，用户点按钮才恢复）
+    syncListenMode(d, serverNow);
+
+    // 正在一起听（2026-09-13：自由收听时显示本地正在播的歌，否则显示房主的歌）
+    var shownSong = (state.listenMode === "free" && state.freeSong) ? state.freeSong : song;
+    setText($("songName"), shownSong ? shownSong.name : "等待房主播放…");
+    setText($("songArtist"), shownSong ? ((shownSong.artist || "") + (shownSong.album ? " · " + shownSong.album : "")) : "");
+    setText($("durText"), fmt(shownSong ? shownSong.duration : 0));
+    setImg($("cover"), shownSong ? murl(shownSong.cover) : "");
+    $("cover").style.visibility = shownSong && shownSong.cover ? "visible" : "hidden";
+
+    // 成员
+    var members = d.members || [];
+    var onlineCount = members.filter(function (m) { return m.online; }).length;
+    setText($("membersTitle"), "成员（" + members.length + "）");
+    setText($("membersLine"), members.length + " 位成员");
+    setText($("onlineLine"), "点击查看成员 · " + onlineCount + " 人在线");
+    setText($("memberCount"), onlineCount + " 人在线 · 共 " + members.length + " 人");
+    renderAvatarStack(members);
+    renderMemberList(members);
+
+    // 网页一起听卡文案
+    setText($("webHint"), d.web_enabled === false
+      ? "未开启（房主可在 APP 内开启）"
+      : (state.isOwner ? "已开启 · 把链接分享给朋友即可在浏览器收听" : "房主已开启 · 你正在网页收听"));
+
+    // 聊天
+    renderChat(d.chat || []);
+
+    // 听歌统计
+    var stats = d.stats || {};
+    setText($("statDuration"), stats.total_duration_text || "00:00");
+    setText($("statCount"), (stats.total_count || 0) + " 首");
+    renderRank(stats.rank || []);
+
+    // 队列
+    renderQueue(d.queue || [], song);
+
+    // 2026-09-13：自身点歌权限（房主/已登录/已授权 → canOrder=true）
+    var self = null;
+    for (var si = 0; si < members.length; si++) if (members[si].uid === state.uid) { self = members[si]; break; }
+    state.canOrder = !!(self && self.can_order);
+    state.orderRequest = self ? (self.order_request | 0) : 0;
+    renderOrderPerm();
+
+    syncAudio();
+    renderSheet(d);          // 弹层内容随轮询实时刷新
+    renderReqBar(d);         // 房主：点歌申请提示条
+  }
+
+  /** 点歌权限提示行（2026-09-13）：未登录访客需房主逐个授权 */
+  function renderOrderPerm() {
+    var bar = $("orderPermBar");
+    if (state.canOrder) { bar.classList.add("hide"); return; }
+    bar.classList.remove("hide");
+    var btn = $("orderPermBtn");
+    if (state.orderRequest === 1) {
+      setText($("orderPermHint"), "点歌申请已提交，等待房主在 APP 内批准");
+      setText(btn, "等待批准");
+      btn.disabled = true;
+    } else if (state.orderRequest === 3) {
+      setText($("orderPermHint"), "上次申请被拒绝，可重新申请（试听不受影响）");
+      setText(btn, "重新申请");
+      btn.disabled = false;
+    } else {
+      setText($("orderPermHint"), "未登录访客点歌需要房主授权；现在可以搜索并试听");
+      setText(btn, "申请点歌");
+      btn.disabled = false;
+    }
+  }
+  function requestOrderPermission() {
+    api("order_request", { room: ROOM, uid: state.uid }, { method: "POST" })
+      .then(function () { toast("申请已提交，等待房主批准"); poll(); })
+      .catch(function (e) { toast(e.message || "申请失败"); });
+  }
+
+  /** 房主视角：有人申请点歌时显示提示条（点「处理」打开申请弹层） */
+  function renderReqBar(d) {
+    var bar = $("reqBar");
+    var pending = (d.members || []).filter(function (m) { return (m.order_request | 0) === 1; });
+    if (!state.isOwner || !pending.length) { bar.classList.add("hide"); return; }
+    bar.classList.remove("hide");
+    setText($("reqText"), pending.length + " 位访客申请点歌：" + pending.map(function (m) { return m.name; }).join("、"));
+  }
+
+  function renderAvatarStack(members) {
+    var maxShow = 5;
+    var shown = members.slice(0, maxShow);
+    var extra = members.length - shown.length;
+    var items = shown.map(function (m) { return { kind: "m", m: m }; });
+    if (extra > 0) items.push({ kind: "more", n: extra });
+    reconcile($("avatarStack"), items,
+      function (it) { return it.kind === "more" ? "__more" : it.m.uid; },
+      function (it) {
+        if (it.kind === "more") {
+          var d = document.createElement("div");
+          d.className = "more";
+          return d;
+        }
+        var d = document.createElement("div");
+        d.className = "av";
+        var img = document.createElement("img");
+        img.alt = "";
+        var span = document.createElement("span");
+        d.appendChild(img); d.appendChild(span);
+        return d;
+      },
+      function (node, it) {
+        if (it.kind === "more") { setText(node, "+" + it.n); return; }
+        var m = it.m;
+        node.classList.toggle("online", !!m.online);
+        node.title = m.name + (m.online ? "" : "（离线）") + (m.is_owner ? " · 房主" : "");
+        var img = node.children[0], span = node.children[1];
+        // 有头像用头像，否则显示昵称首字（与 APP RoomAvatarStack 同策略）
+        if (m.avatar) {
+          setImg(img, murl(m.avatar)); img.style.display = "";
+          span.style.display = "none";
+        } else {
+          img.removeAttribute("src"); img.style.display = "none";
+          span.style.display = "";
+          setText(span, (m.name || "?").slice(0, 1));
+        }
+      });
+  }
+
+  function renderMemberList(members) {
+    var box = $("memberList");
+    if (!box) return;                             // 弹层未打开 → 不渲染
+    reconcile(box, members,
+      function (m) { return "ml:" + m.uid; },
+      function () {
+        var r = document.createElement("div");
+        r.className = "row";
+        r.style.padding = "6px 0";
+        // 头像与"首字占位"两个节点固定存在，靠 display 切换 —— 避免在 update 里替换节点（易错且会丢缓存）
+        r.innerHTML = '<img class="mav" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none">'
+          + '<span class="mavph" style="width:32px;height:32px;border-radius:50%;flex:none;background:var(--surface-container-high);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px"></span>'
+          + '<div class="grow"><div class="semibold ellipsis"></div><div class="muted ellipsis" style="font-size:11px"></div></div>';
+        return r;
+      },
+      function (node, m) {
+        var img = node.querySelector(".mav"), ph = node.querySelector(".mavph");
+        var name = node.querySelector(".semibold"), sub = node.querySelector(".muted");
+        if (m.avatar) {
+          setImg(img, murl(m.avatar)); img.style.display = ""; ph.style.display = "none";
+        } else {
+          img.removeAttribute("src"); img.style.display = "none"; ph.style.display = "flex";
+          setText(ph, (m.name || "?").slice(0, 1));
+        }
+        var pendingReq = (m.order_request | 0) === 1;
+        var badge = (m.is_owner ? " · 房主" : "") + (m.is_web_guest || String(m.uid).indexOf("web") === 0 ? " · 网页" : "")
+          + (m.is_account ? " · 已认证" : "") + (m.can_order && !m.is_account && !m.is_owner ? " · 可点歌" : "")
+          + (pendingReq ? " · 申请点歌中" : "") + (m.online ? "" : " · 离线");
+        setText(name, m.name);
+        setText(sub, (m.username ? "@" + m.username + " · " : "") + fmt(m.listen_seconds) + badge);
+      });
+  }
+
+  /* ══ 二维码弹层（2026-09-13：网页端也能转发二维码，不必回 APP）════════════
+     矩阵由服务端纯 PHP 计算（action=web_qr），这里用 Canvas 逐格绘制——清晰、可配色、零解码成本。 */
+  function openQrSheet() {
+    openSheet("qr", "网页一起听", "扫码或转发链接，别人就能在浏览器里一起听",
+      '<div id="qrBox" style="display:flex;justify-content:center"></div>'
+      + '<div class="muted" style="font-size:12px;text-align:center;margin-top:10px;word-break:break-all" id="qrUrl"></div>'
+      + '<div class="row" style="justify-content:center;gap:8px;margin-top:12px;flex-wrap:wrap">'
+      + '<button class="btn" id="qrCopyBtn">复制链接</button>'
+      + '<button class="btn ghost" id="qrCopyRoomBtn">复制房号</button></div>'
+      + '<div class="muted" style="font-size:11px;text-align:center;margin-top:8px" id="qrState"></div>',
+      null);
+    setText($("qrUrl"), roomUrl());
+    $("qrCopyBtn").addEventListener("click", function () { copyText(roomUrl(), "链接已复制"); });
+    $("qrCopyRoomBtn").addEventListener("click", function () { copyText(ROOM, "房间号已复制"); });
+    setText($("qrState"), "正在生成二维码…");
+    api("web_qr", { room: ROOM, uid: state.uid })
+      .then(function (data) {
+        if (state.sheet !== "qr" || !data) return;
+        drawQr($("qrBox"), data);
+        setText($("qrState"), data.web_enabled === false
+          ? "提示：房主尚未开启「网页一起听」，开启后他人才能加入"
+          : "房间号 " + ROOM + " · 网页版与 APP 实时同步");
+      })
+      .catch(function (e) {
+        if (state.sheet !== "qr") return;
+        setText($("qrState"), "二维码获取失败：" + (e.message || "请稍后重试"));
+      });
+  }
+  /** 绘制二维码矩阵（含 4 模块静默区，与 APP QrMatrixCanvas 同参数） */
+  function drawQr(box, qr) {
+    var quiet = 4, total = qr.size + quiet * 2, px = 8;
+    var canvas = document.createElement("canvas");
+    canvas.width = total * px; canvas.height = total * px;
+    canvas.style.cssText = "width:min(78vw,240px);height:auto;border-radius:14px;background:#fff;padding:10px;box-sizing:content-box";
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#101014";
+    for (var r = 0; r < qr.size; r++) {
+      var line = qr.rows[r] || "";
+      for (var c = 0; c < qr.size; c++) {
+        if (line.charAt(c) !== "1") continue;
+        ctx.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
+      }
+    }
+    box.innerHTML = "";
+    box.appendChild(canvas);
+  }
+
+  /* ══ 从歌单添加（2026-09-13，对齐 APP 的「从歌单添加」）══════════════════════
+     数据源与 APP 相同：Accounts 云库（action=library，Bearer token）——包含歌单与「我喜欢」。
+     交互对齐 APP PlaylistPicker → PlaylistSongsPicker：先选歌单，再逐首加入房间队列。 */
+  function openPlaylistSheet() {
+    if (!state.listenId || !state.token) { toast("请先用账户登录"); return; }
+    openSheet("playlist", "从歌单添加", "选择歌单后逐首加入队列",
+      '<div id="plList"><div class="hint card muted">正在读取云歌单…</div></div>', null);
+    loadLibrary().then(function () { renderPlaylistList(); }).catch(function (e) {
+      if (state.sheet !== "playlist") return;
+      $("plList").innerHTML = '<div class="hint card muted"></div>';
+      setText($("plList").firstChild, e.message || "读取云歌单失败");
+    });
+  }
+  function loadLibrary() {
+    if (state.library) return Promise.resolve(state.library);
+    return apiFetch(BASE + "/Accounts/api.php?action=library", {
+      headers: { "Authorization": "Bearer " + state.token }
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || j.code !== 0 || !j.library) throw new Error((j && j.message) || "读取云歌单失败");
+      state.library = j.library;
+      return state.library;
+    });
+  }
+  function renderPlaylistList() {
+    var lib = state.library || {};
+    var items = [];
+    (lib.favorites || []).length && items.push({ id: "__fav", name: "我喜欢", songCount: (lib.favorites || []).length });
+    (lib.playlists || []).forEach(function (pl) {
+      items.push({ id: String(pl.id || ""), name: pl.name || "未命名歌单", songCount: (pl.songs || []).length });
+    });
+    var box = $("plList");
+    if (!box) return;
+    if (!items.length) { box.innerHTML = '<div class="hint card muted">云库里还没有歌单</div>'; return; }
+    reconcile(box, items,
+      function (it) { return "pl:" + it.id; },
+      function () {
+        var d = document.createElement("div");
+        d.className = "row tappable";
+        d.style.cssText = "padding:9px 0;border-bottom:1px solid var(--outline-variant);cursor:pointer";
+        d.innerHTML = '<div class="grow"><div class="semibold ellipsis"></div><div class="muted ellipsis" style="font-size:11px"></div></div>'
+          + '<span class="muted">›</span>';
+        return d;
+      },
+      function (node, it) {
+        setText(node.querySelector(".semibold"), it.name);
+        setText(node.querySelector(".muted"), it.songCount + " 首");
+        node.onclick = function () { renderPlaylistSongs(it.id, it.name); };
+      });
+  }
+  /** 歌单内歌曲：逐首「加入」（对齐 APP PlaylistSongsPickerDialog 的逐首选歌） */
+  function renderPlaylistSongs(plId, plName) {
+    var lib = state.library || {};
+    var songs = plId === "__fav" ? (lib.favorites || []) : [];
+    if (plId !== "__fav") {
+      (lib.playlists || []).forEach(function (pl) { if (String(pl.id) === plId) songs = pl.songs || []; });
+    }
+    setText($("sheetTitle"), plName || "歌单");
+    setText($("sheetSub"), songs.length + " 首 · 点「加入」添加到房间队列");
+    $("sheetBody").innerHTML = '<button class="btn ghost sm" id="plBackBtn">‹ 返回歌单</button><div id="plSongs" style="margin-top:8px"></div>';
+    $("plBackBtn").addEventListener("click", function () {
+      setText($("sheetTitle"), "从歌单添加");
+      setText($("sheetSub"), "选择歌单后逐首加入队列");
+      $("sheetBody").innerHTML = '<div id="plList"></div>';
+      renderPlaylistList();
+    });
+    var box = $("plSongs");
+    if (!songs.length) { box.innerHTML = '<div class="hint card muted">这个歌单还没有歌曲</div>'; return; }
+    reconcile(box, songs,
+      function (s, i) { return "pls:" + (s.source || "qq") + ":" + s.id + ":" + i; },
+      function () {
+        var d = document.createElement("div");
+        d.className = "srcline";
+        d.innerHTML = '<div class="grow"><div class="t ellipsis"></div><div class="s ellipsis"></div></div><button class="btn sm addp">加入</button>';
+        return d;
+      },
+      function (node, song) {
+        setText(node.querySelector(".t"), song.name || "");
+        setText(node.querySelector(".s"), (song.artist || "") + (song.duration ? " · " + fmt(song.duration) : ""));
+        var btn = node.querySelector(".addp");
+        btn.onclick = function () {
+          btn.disabled = true;
+          api("add_song", {
+            room: ROOM, uid: state.uid, song_id: song.id, song_source: song.source || "qq",
+            song_name: song.name || "", song_artist: song.artist || "", song_album: song.album || "",
+            song_cover: song.cover || "", song_duration: String(song.duration || 0)
+          }, { method: "POST" })
+            .then(function () { setText(btn, "已加入"); toast("已加入队列"); poll(); })
+            .catch(function (e) { btn.disabled = false; toast(e.message || "加入失败"); });
+        };
+      });
+  }
+
+  /* ══ 点歌申请弹层（房主，2026-09-13）════════════════════════════════════════ */
+  function openOrdersSheet() {
+    openSheet("orders", "点歌申请", "", '<div id="orderReqList"></div>', function (d) {
+      var pending = (d.members || []).filter(function (m) { return (m.order_request | 0) === 1; });
+      setText($("sheetSub"), pending.length ? (pending.length + " 位访客等待批准") : "暂无待处理的申请");
+      var box = $("orderReqList");
+      if (!pending.length) { box.innerHTML = '<div class="hint card muted">当前没有待批准的申请</div>'; return; }
+      reconcile(box, pending,
+        function (m) { return "or:" + m.uid; },
+        function () {
+          var d2 = document.createElement("div");
+          d2.className = "row";
+          d2.style.cssText = "padding:8px 0;border-bottom:1px solid var(--outline-variant)";
+          d2.innerHTML = '<div class="grow"><div class="semibold ellipsis"></div><div class="muted ellipsis" style="font-size:11px"></div></div>'
+            + '<button class="btn sm allow">允许</button><button class="btn ghost sm deny">拒绝</button>';
+          return d2;
+        },
+        function (node, m) {
+          setText(node.querySelector(".semibold"), m.name);
+          setText(node.querySelector(".muted"), (m.is_web_guest ? "网页访客" : "未登录访客") + " · 申请添加歌曲");
+          node.querySelector(".allow").onclick = function () { decideOrder(m.uid, true); };
+          node.querySelector(".deny").onclick = function () { decideOrder(m.uid, false); };
+        });
+    });
+  }
+  function decideOrder(target, approve) {
+    api("order_decide", { room: ROOM, uid: state.uid, target: target, approve: approve ? 1 : 0 }, { method: "POST" })
+      .then(function () { toast(approve ? "已允许点歌" : "已拒绝申请"); poll(); })
+      .catch(function (e) { toast(e.message || "处理失败"); });
+  }
+
+  function renderChat(chat) {
+    // 未读计数：只统计他人消息（与 APP 同口径）
+    if (chat.length) {
+      var lastKey = chat[chat.length - 1].ts + ":" + chat[chat.length - 1].uid;
+      if (lastKey !== state.chatLastKey) {
+        var newOnes = 0;
+        for (var i = chat.length - 1; i >= 0; i--) {
+          var k = chat[i].ts + ":" + chat[i].uid;
+          if (k === state.chatLastKey) break;
+          if (chat[i].uid !== state.uid) newOnes++;
+        }
+        state.chatLastKey = lastKey;
+        if (!state.chatOpen && newOnes > 0) state.unread = Math.min(99, state.unread + newOnes);
+      }
+    }
+    if (state.chatOpen) state.unread = 0;
+    var b = $("chatUnread");
+    b.classList.toggle("hide", state.unread <= 0);
+    setText(b, state.unread >= 99 ? "99+" : String(state.unread));
+    setText($("chatHint"), state.unread > 0
+      ? state.unread + " 条未读消息"
+      : (chat.length ? chat.length + " 条消息" : "与房间成员实时交流"));
+
+    var box = $("chat");
+    if (!box) return;                     // 弹层未打开 → 不渲染（避免每次轮询重建 DOM）
+    reconcile(box, chat,
+      // key 必须含下标：同秒 + 同一人 + 同内容完全可能（连发/复读），只按内容做 key 会撞
+      // （项目 APP 侧同期也踩过同类 key 冲突，见规范 BUG-006）
+      function (m, i) { return "c:" + m.ts + ":" + m.uid + ":" + i; },
+      function () {
+        var d = document.createElement("div");
+        d.className = "msg";
+        // 结构对齐 APP ChatSheet：头像 + 气泡（名字/时间在气泡上方小字）
+        d.innerHTML = '<div class="mav"></div>'
+          + '<div><div class="meta"></div><div class="bubble"></div></div>';
+        return d;
+      },
+      function (node, m) {
+        var mine = m.uid === state.uid;
+        node.classList.toggle("mine", mine);
+        var av = node.querySelector(".mav");
+        var byUid = {};
+        ((state.lastStatus && state.lastStatus.members) || []).forEach(function (x) { byUid[x.uid] = x; });
+        var u = byUid[m.uid];
+        var url = u ? murl(u.avatar) : "";
+        if (url) {
+          var img = av.querySelector("img");
+          if (!img) { img = document.createElement("img"); img.alt = ""; img.style.cssText = "width:100%;height:100%;object-fit:cover"; av.innerHTML = ""; av.appendChild(img); }
+          setImg(img, url);
+        } else {
+          av.textContent = (m.name || "?").slice(0, 1);
+        }
+        setText(node.querySelector(".meta"), (mine ? "我" : m.name) + " · " + fmtChatTime(m.ts));
+        // 语音消息（2026-09-24）：气泡换成可点的语音条；文字消息走原路径。
+        // 注意必须按 kind 分流而不是"有 media_url 就播"——老服务端不返回该字段，
+        // 缺失时保持纯文字渲染，避免出现点了没反应的空气泡。
+        var bubble = node.querySelector(".bubble");
+        var isVoice = m.kind === "voice" && m.media_url;
+        if (isVoice) {
+          var secs = m.duration > 0 ? m.duration : 1;
+          var vkey = m.ts + ":" + m.uid + ":" + m.media_url;
+          if (bubble.dataset.vkey !== vkey) {
+            bubble.dataset.vkey = vkey;
+            bubble.classList.add("voice");
+            bubble.innerHTML = '<span class="vico">▶</span><span class="vwave"></span><span class="vsec"></span>';
+            // 语音条宽度按时长递增（与 APP 同口径），一眼能看出哪条更长
+            bubble.style.minWidth = Math.min(200, 96 + secs * 1.6) + "px";
+            (function (key, u2, d2) {
+              bubble.onclick = function () { playVoice(key, u2, d2, bubble); };
+            })(vkey, m.media_url, secs);
+          }
+          setText(bubble.querySelector(".vsec"), secs + "″");
+          bubble.classList.toggle("playing", state.voiceKey === vkey);
+          bubble.querySelector(".vico").textContent = state.voiceKey === vkey ? "■" : "▶";
+        } else {
+          if (bubble.dataset.vkey) {
+            // 同一 DOM 槽位从语音复用为文字：清掉语音条残留（reconcile 复用节点）
+            bubble.dataset.vkey = "";
+            bubble.classList.remove("voice", "playing");
+            bubble.onclick = null;
+            bubble.innerHTML = "";
+          }
+          setText(bubble, m.text);
+        }
+      });
+    // 贴底（新消息才滚动，避免用户翻旧消息时被拉回底部）
+    var last = chat.length ? (chat[chat.length - 1].ts + ":" + chat[chat.length - 1].uid) : "";
+    if (box.children.length && (last !== state._chatScrollKey)) {
+      state._chatScrollKey = last;
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  /** 聊天时间（对齐 APP formatChatTime：今天 HH:mm，其它 M-D HH:mm） */
+  function fmtChatTime(ts) {
+    var d = new Date((ts || 0) * 1000), now = new Date();
+    var hm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+    if (d.toDateString() === now.toDateString()) return hm;
+    return (d.getMonth() + 1) + "-" + d.getDate() + " " + hm;
+  }
+
+  /**
+   * 播放房间语音消息（2026-09-24）。
+   *
+   * 同一时刻只播一条：连点两条语音时后点的顶掉前一条，否则叠着播完全听不清。
+   * 用独立的 Audio 实例而不是页面里那个 <audio>（那个归"一起听"的歌曲播放），
+   * 两者必须能同时出声——一边听歌一边听语音条是正常场景。
+   */
+  function playVoice(key, url, secs, bubble) {
+    if (state.voiceKey === key) { stopVoice(); return; }
+    stopVoice();
+    var a = new Audio(murl(url));
+    state.voiceKey = key;
+    state.voiceAudio = a;
+    a.onended = stopVoice;
+    a.onerror = function () { stopVoice(); toast("语音播放失败"); };
+    var p = a.play();
+    if (p && p.catch) p.catch(function () { stopVoice(); toast("语音播放失败"); });
+    // 进度反馈：播放中在时长位置显示剩余秒数（与 APP 语音条同口径）
+    state.voiceTimer = setInterval(function () {
+      if (!state.voiceAudio || !bubble || !bubble.querySelector) return;
+      var left = Math.max(0, secs - Math.floor(state.voiceAudio.currentTime || 0));
+      setText(bubble.querySelector(".vsec"), left + "″");
+    }, 500);
+  }
+
+  /** 停止语音播放并清理状态（切换消息 / 关闭面板 / 播放结束） */
+  function stopVoice() {
+    if (state.voiceTimer) { clearInterval(state.voiceTimer); state.voiceTimer = null; }
+    var a = state.voiceAudio;
+    state.voiceAudio = null;
+    var oldKey = state.voiceKey;
+    state.voiceKey = null;
+    if (a) { try { a.pause(); } catch (e) {} }
+    // 把 UI 复位（按钮图标与剩余时长）；DOM 可能在弹层关闭后已卸载，故全部判空
+    if (oldKey) {
+      var box = $("chat");
+      if (box) {
+        Array.prototype.forEach.call(box.querySelectorAll(".bubble.playing"), function (b) {
+          b.classList.remove("playing");
+          var i = b.querySelector(".vico"); if (i) i.textContent = "▶";
+        });
+      }
+    }
+  }
+
+  function renderRank(rank) {
+    var box = $("rankBox");
+    box.classList.toggle("hide", !rank.length);
+    if (!rank.length) { $("rankList").innerHTML = ""; return; }
+    reconcile($("rankList"), rank.slice(0, 5),
+      function (r, i) { return "r:" + r.source + ":" + r.id; },
+      function () {
+        var d = document.createElement("div");
+        d.className = "rankitem";
+        d.innerHTML = '<span class="idx"></span><span class="grow ellipsis"></span><span></span>';
+        return d;
+      },
+      function (node, r, i) {
+        setText(node.children[0], String(i + 1));
+        setText(node.children[1], r.title);
+        setText(node.children[2], r.play_count + " 次");
+      });
+  }
+
+  function renderQueue(queue, song) {
+    setText($("queueTitle"), "播放队列" + (queue.length ? "（" + queue.length + "）" : ""));
+    var box = $("queue");
+    if (state.dragging) return;   // 房主正在拖动排序 → 不重建（否则卡片被拽回原位）
+    if (!queue.length) {
+      if (box.dataset.empty !== "1") {
+        box.innerHTML = '<div class="hint card muted">队列为空</div>';
+        box.dataset.empty = "1";
+      }
+      return;
+    }
+    if (box.dataset.empty === "1") { box.innerHTML = ""; box.dataset.empty = "0"; }
+    var byUid = {};
+    ((state.lastStatus && state.lastStatus.members) || []).forEach(function (m) { byUid[m.uid] = m.name; });
+    reconcile(box, queue,
+      function (s) { return "q:" + s.source + ":" + s.id; },
+      function () {
+        var d = document.createElement("div");
+        d.className = "qcard";
+        // 2026-09-13：对齐 APP 队列——右侧操作区（移除：房主或本人添加的；拖动把手：仅房主）
+        d.innerHTML = '<div class="artwrap"><img class="art" alt=""><span class="num"></span></div>'
+          + '<div class="grow"><div class="name ellipsis"></div><div class="meta ellipsis"></div></div>'
+          + '<div class="acts"><button class="iconbtn rm" title="从队列移除">✕</button>'
+          + '<button class="iconbtn drag" title="按住拖动排序">☰</button></div>';
+        // 自由收听（房主离线）时点队列卡 = 本地播放该曲；跟随模式保持只读，避免抢房主控制
+        d.addEventListener("click", function (e) {
+          if (e.target.closest && e.target.closest(".acts")) return;
+          if (state.listenMode !== "free") return;
+          var q = freeQueue();
+          for (var i = 0; i < q.length; i++) {
+            if (("q:" + q[i].source + ":" + q[i].id) === d.dataset.key) { freePlay(i); return; }
+          }
+        });
+        return d;
+      },
+      function (node, s, i) {
+        var cur = !!(song && s.id === song.id && s.source === song.source);
+        node.classList.toggle("current", cur);
+        node.classList.toggle("playable", state.listenMode === "free");
+        // 移除按钮：房主可移除任何歌；成员只能移除自己添加的（与服务端 remove_song 权限一致）
+        var canRemove = state.isOwner || s.added_by === state.uid;
+        var rm = node.querySelector(".rm");
+        rm.classList.toggle("hide", !canRemove);
+        rm.onclick = function () { removeQueueSong(s); };
+        // 拖动把手：仅房主（reorder.php 只放行 owner_uid）
+        var dh = node.querySelector(".drag");
+        dh.classList.toggle("hide", !state.isOwner);
+        if (state.isOwner) bindQueueDrag(box, dh, node);
+        setImg(node.querySelector(".art"), murl(s.cover || ""));
+        setText(node.querySelector(".num"), cur ? "▶" : String(i + 1));
+        setText(node.querySelector(".name"), s.name);
+        var src = s.source === "netease" ? "网易云" : "QQ 音乐";
+        var by = byUid[s.added_by] || (s.added_by === state.uid ? state.name : "");
+        setText(node.querySelector(".meta"), src + (by ? " · 由 " + by + " 添加" : ""));
+      });
+  }
+
+  /* ══ 队列操作（2026-09-13：移除 / 房主拖动排序，对齐 APP 队列能力）════════════ */
+  function removeQueueSong(song) {
+    api("remove_song", { room: ROOM, uid: state.uid, song_id: song.id, song_source: song.source }, { method: "POST" })
+      .then(function () { toast("已从队列移除"); poll(); })
+      .catch(function (e) { toast(e.message || "移除失败"); });
+  }
+  /** 房主拖动排序：移动中直接重排 DOM（所见即所得），松手提交最终顺序。
+      拖动期间置 state.dragging → renderQueue 跳过重建（否则 3s 轮询会把卡片拽回原位）。 */
+  function bindQueueDrag(box, handle, node) {
+    if (handle._bound) return;
+    handle._bound = true;
+    handle.addEventListener("pointerdown", function (e) {
+      if (!state.isOwner) return;
+      e.preventDefault(); e.stopPropagation();
+      state.dragging = true;
+      node.classList.add("dragging");
+      var move = function (ev) {
+        var y = ev.clientY;
+        var kids = Array.prototype.slice.call(box.children);
+        kids.forEach(function (k) { k.classList.remove("dropbefore", "dropafter"); });
+        var placed = false;
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i];
+          if (k === node) continue;
+          var r = k.getBoundingClientRect();
+          if (y < r.top + r.height / 2) {
+            if (node.nextElementSibling !== k) box.insertBefore(node, k);
+            k.classList.add("dropbefore");
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          var last = kids[kids.length - 1];
+          if (last && last !== node) {
+            if (node.nextElementSibling !== last.nextElementSibling) box.insertBefore(node, last.nextElementSibling);
+            last.classList.add("dropafter");
+          }
+        }
+      };
+      var up = function () {
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", up);
+        document.removeEventListener("pointercancel", up);
+        node.classList.remove("dragging");
+        Array.prototype.slice.call(box.children).forEach(function (k) { k.classList.remove("dropbefore", "dropafter"); });
+        state.dragging = false;
+        var keys = Array.prototype.slice.call(box.children).map(function (k) {
+          return String(k.dataset.key || "").replace(/^q:/, "");
+        }).filter(function (k) { return k; });
+        if (!keys.length) return;
+        api("reorder", { room: ROOM, uid: state.uid, order: keys.join(",") }, { method: "POST" })
+          .then(function () { toast("队列顺序已同步"); poll(); })
+          .catch(function (e) { toast(e.message || "排序失败"); poll(); });
+      };
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", up);
+      document.addEventListener("pointercancel", up);
+    });
+  }
+
+  /* ══ 同步与自由收听（2026-09-13 重写）════════════════════════════════════════
+     ① 进度：服务端现在回 position + position_at（该位置对应的服务端毫秒）→ 前端按服务端时基
+        推演（serverNow - position_at），与房主上报周期解耦；不再需要"只增不减"来掩盖基准错位。
+     ② 音频：偏差小则用 playbackRate 软校正（±3%，听感无感），只有真跳变才硬 seek。
+     ③ 房主离线 → 自由收听（本地播放控制）；房主回来 → 提示，用户点按钮才恢复跟随。 */
+  /** 服务端时基推演：position 是 positionAt（服务端毫秒）时刻的值 */
+  function syncTargetMs(position, positionAt, playing, serverNowMs) {
+    if (!playing) return position;
+    var elapsed = serverNowMs - positionAt;
+    if (!(elapsed > 0)) return position;
+    if (elapsed > SYNC_MAX_ELAPSED_MS) elapsed = SYNC_MAX_ELAPSED_MS;
+    return position + elapsed;
+  }
+  /** 服务端时钟偏移估计（EMA 平滑抗抖动；大跳 = 用户改了系统时间 → 直接采用） */
+  function nextClockOffset(prev, sample, hasPrev) {
+    if (!hasPrev) return Math.round(sample);
+    if (Math.abs(sample - prev) > 5000) return Math.round(sample);
+    return Math.round(prev * 0.7 + sample * 0.3);
+  }
+  /** 音频偏差 → 播放速率；返回 0 表示偏差过大需要硬 seek（真跳变） */
+  function driftRate(driftMs) {
+    var a = Math.abs(driftMs);
+    if (a <= DRIFT_SOFT_MS) return 1;
+    if (a >= DRIFT_MAX_MS) return 0;
+    return driftMs > 0 ? RATE_SLOW : RATE_FAST;
+  }
+  /** 房主离线秒数（以服务端时间为准，避免浏览器本地时钟不准） */
+  function ownerOfflineSec(members, serverNowMs) {
+    var list = members || [];
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i].is_owner) continue;
+      var sec = serverNowMs / 1000 - (list[i].last_seen || 0);
+      return sec > 0 ? sec : 0;
+    }
+    return 0;
+  }
+  /** 收听模式状态机（滞回）：返回 {mode, backTicks, event}，event ∈ ""|"offline"|"owner_back" */
+  function nextListenMode(mode, backTicks, offlineSec, ownerOnline) {
+    if (mode === "free") {
+      if (!ownerOnline) return { mode: "free", backTicks: 0, event: "" };
+      var t = backTicks + 1;
+      return { mode: "free", backTicks: t, event: t >= OWNER_BACK_TICKS ? "owner_back" : "" };
+    }
+    if (offlineSec >= OFFLINE_FREE_SEC) return { mode: "free", backTicks: 0, event: "offline" };
+    return { mode: "follow", backTicks: 0, event: "" };
+  }
+  var PAGE_HTTPS = location.protocol === "https:";
+  function murl(u) { return mediaUrl(u, PAGE_HTTPS); }
+
+  /** 媒体 URL 归一（2026-09-13）：https 页面里 http 图片会被浏览器按混合内容直接拦截（静默不显示）。
+      http→https 无条件升级：不升级必然被拦，升级至少能加载（自家头像与常见 CDN 均支持 https）。 */
+  function mediaUrl(url, pageHttps) {
+    var u = String(url == null ? "" : url);
+    if (!u) return u;
+    if (u.indexOf("data:") === 0 || u.indexOf("blob:") === 0) return u;
+    if (pageHttps && u.indexOf("http://") === 0) return "https://" + u.slice(7);
+    return u;
+  }
+  /** 当前显示进度（跟随模式=服务端时基推演；自由模式=本地音频/本地计时） */
+  function displayMs() {
+    if (state.listenMode === "free") return freeDisplayMs();
+    return followDisplayMs();
+  }
+  /** 跟随模式的推演进度（服务端时基） */
+  function followDisplayMs() {
+    var st = state.last;
+    if (!st) return 0;
+    var t = syncTargetMs(st.position, st.positionAt || st.at, st.playing, Date.now() + state.clockOffset);
+    // 抗抖：极小回退（时钟估计误差）不反映到画面；大幅回退（切歌/房主拖进度）直接采用
+    if (t > state.shownMs || state.shownMs - t > 1200) state.shownMs = t;
+    var dur = state.durationMs;
+    if (dur > 0 && state.shownMs > dur) state.shownMs = dur;
+    return state.shownMs;
+  }
+  /** 自由收听时的本地进度：能播就用音频真实位置，不能播（音源受限）用本地计时兜底 */
+  function freeDisplayMs() {
+    if (state.unlocked && audio.src && isFinite(audio.currentTime) && audio.currentTime > 0) {
+      return audio.currentTime * 1000;
+    }
+    var dur = state.durationMs;
+    return dur > 0 && state.freeMs > dur ? dur : state.freeMs;
+  }
+
+  /** 每 250ms 更新进度条与歌词（只改文本/宽度/颜色，不重建节点） */
+  function tick() {
+    if (!state.last) return;
+    if (state.listenMode === "free") freeTickFallback();
+    var ms = displayMs();
+    var dur = state.durationMs;
+    setText($("posText"), fmt(ms / 1000));
+    setWidth($("progressBar"), dur > 0 ? Math.min(100, ms / dur * 100) : 0);
+    var slider = $("seekInput");
+    if (slider && !slider._dragging && dur > 0) slider.value = String(Math.round(ms / dur * 1000));
+    paintLyric(ms);
+    if (!state.unlocked) return;    // 未解锁（浏览器自动播放策略）→ 只显示进度
+    if (state.listenMode === "free") freeSync(); else followSync(ms);
+  }
+  /** 自由收听的兜底时基：音源受限播不了时，进度仍按本地时钟前进（歌词/进度条照常走） */
+  function freeTickFallback() {
+    var now = Date.now();
+    var dt = state.freeTickAt ? now - state.freeTickAt : 0;
+    state.freeTickAt = now;
+    if (!state.freePlaying) return;
+    if (state.unlocked && audio.src && !audio.paused) return;   // 有真实音频 → 以音频为时钟
+    state.freeMs += Math.max(0, Math.min(dt, 1000));
+  }
+  /** 跟随模式音频同步（2026-09-13）：偏差小 → playbackRate 软校正；只有真跳变才硬 seek。
+      旧写法是"超过 5s 就硬 seek"，而显示值本身因基准错位会超前，于是每几秒被拉一次（听感=反复跳动）。 */
+  function followSync(ms) {
+    var st = state.last;
+    if (!st) return;
+    if (st.playing) {
+      if (audio.paused) { seekAudio(true); return; }
+      var rate = driftRate(audio.currentTime * 1000 - ms);
+      if (rate === 0) {
+        if (Date.now() > state.seekCoolUntil) seekAudio(false);
+        setRate(1);
+      } else {
+        setRate(rate);
+      }
+    } else {
+      if (!audio.paused) audio.pause();
+      setRate(1);
+    }
+  }
+  /** 自由收听音频同步：完全本地，不看服务端播放状态 */
+  function freeSync() {
+    setRate(1);
+    if (!state.unlocked) return;
+    if (state.freePlaying) {
+      if (audio.src && audio.paused) {
+        var pr = audio.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      }
+    } else if (!audio.paused) {
+      audio.pause();
+    }
+  }
+  /** 是否需要（重新）加载音频源（2026-09-13 修「APP 切歌后网页显示切了但音频没切」）。
+      旧实现的 loadAudio 只在「▶ 收听」与自由收听点击时调用，**跟随模式切歌从不重载** →
+      界面换了歌、耳朵还是上一首。这里给出唯一判据，render 与 startBtn 共用。 */
+  function shouldReloadAudio(mode, loadedKey, songKey, hasSrc) {
+    if (!songKey) return false;
+    if (mode === "free") return false;          // 自由收听由本地控制，不跟随房主切歌
+    if (songKey !== loadedKey) return true;     // 切歌 → 必须重载
+    return !hasSrc;                             // 同一首但源未就绪（首次进入/上次取链失败）→ 重试
+  }
+  function setRate(rate) {
+    try { if (audio.playbackRate !== rate) audio.playbackRate = rate; } catch (e) {}
+  }
+
+  /* ══ 音频 ══ */
+  var audio = new Audio();
+  audio.preload = "auto";
+  audio.addEventListener("error", function () {
+    if (!state.songKey) return;
+    var h = $("audioHint");
+    h.classList.remove("hide");
+    setText(h, "该歌曲暂无法在网页播放，请在 APP 内收听（进度仍同步）");
+  });
+  audio.addEventListener("canplay", function () { state.audioReady = true; });
+  // 2026-09-13：自由收听播完自动下一首（跟随模式由房主决定，网页不擅自切歌）
+  audio.addEventListener("ended", function () {
+    if (state.listenMode === "free" && state.freePlaying) freePlay(state.freeIdx + 1);
+  });
+
+  function loadAudio(song) {
+    $("audioHint").classList.add("hide");
+    if (!song || !song.id) { audio.removeAttribute("src"); state.audioKey = ""; return; }
+    var wantKey = song.source + ":" + song.id;
+    // 先停旧音频并记下"正在加载哪首"：快速连续切歌时用 wantKey 丢掉过期响应，
+    // 否则两次 fetch 返回顺序颠倒会让音频停在旧歌上（同一个"音频没切"的观感）。
+    try { audio.pause(); } catch (e) {}
+    state.audioKey = wantKey;
+    var p = song.source === "netease"
+      ? apiFetch(BASE + "/wy/api/url?id=" + encodeURIComponent(song.id) + "&quality=128")
+      : apiFetch(BASE + "/qq/api/url?mid=" + encodeURIComponent(song.id) + "&quality=auto");
+    p.then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (state.audioKey !== wantKey) return;      // 已切到别的歌 → 丢弃本次结果
+        var url = (j && j.data && j.data.url) ? j.data.url : "";
+        if (!url) throw new Error("no url");
+        audio.src = url;
+        audio.load();
+        state.audioReady = false;
+        if (state.listenMode === "free") {
+          // 自由收听：不跟随房主进度，直接本地起播
+          setRate(1);
+          if (state.unlocked && state.freePlaying) {
+            var pr = audio.play();
+            if (pr && pr.catch) pr.catch(function () {});
+          }
+        } else if (state.unlocked && state.last && state.last.playing) seekAudio(true);
+      })
+      .catch(function () {
+        if (state.audioKey !== wantKey) return;
+        var h = $("audioHint");
+        h.classList.remove("hide");
+        setText(h, "该歌曲暂无法在网页播放，请在 APP 内收听（进度仍同步）");
+      });
+  }
+  /** 对齐音频与服务端进度；force=true 时忽略冷却（切歌/起播） */
+  /** 硬 seek 到当前显示进度（只能由"真跳变"触发：切歌 / 房主拖进度 / 偏差 > DRIFT_MAX_MS） */
+  function seekAudio(force) {
+    var t = displayMs() / 1000;
+    if (state.audioReady && audio.duration && Math.abs(audio.currentTime - t) > 1.5) {
+      try { audio.currentTime = t; state.seekCoolUntil = Date.now() + 3000; setRate(1); } catch (e) {}
+    }
+    if (state.listenMode === "free") {
+      if (state.freePlaying) {
+        var p2 = audio.play();
+        if (p2 && p2.catch) p2.catch(function () {});
+      } else if (!audio.paused) {
+        audio.pause();
+      }
+      return;
+    }
+    if (state.last && state.last.playing) {
+      var pr = audio.play();
+      if (pr && pr.catch) pr.catch(function () {});
+    } else if (!audio.paused) {
+      audio.pause();
+    }
+  }
+  function syncAudio() {
+    if (!state.last || !state.unlocked) return;
+    if (state.listenMode === "free") { freeSync(); return; }
+    if (state.last.playing) {
+      // 只在"真跳变"（偏差 ≥ DRIFT_MAX_MS）或起播时硬 seek；其余交给 tick 的软校正慢慢对齐
+      if (audio.paused || Math.abs(audio.currentTime * 1000 - displayMs()) >= DRIFT_MAX_MS) seekAudio(true);
+    } else if (!audio.paused) {
+      audio.pause();
+      setRate(1);
+    }
+  }
+
+  /* ══ 歌词（逐字高亮，算法与 APP LyricParser 一致）════════════════════════ */
+  function loadLyrics(song) {
+    state.lyrics = []; state.lyricKey = song ? (song.source + ":" + song.id) : "";
+    state.lyricLineIdx = -2; state.lyricSpanEls = null;
+    $("lyricLine").innerHTML = "";
+    if (!song || !song.id) return;
+    var url = song.source === "netease"
+      ? BASE + "/wy/api/lyric?id=" + encodeURIComponent(song.id)
+      : BASE + "/qq/api/lyric?mid=" + encodeURIComponent(song.id);
+    apiFetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      var d = j && j.data;
+      var lrc = typeof d === "string" ? d : (d && (d.lyric || d.lrc)) || "";
+      if (state.lyricKey !== (song.source + ":" + song.id)) return;   // 已切歌 → 丢弃
+      state.lyrics = parseLrc(lrc);
+    }).catch(function () {});
+  }
+  /** LRC 解析（支持一行多时间标签的增强格式，与 APP LyricParser.parse 同语义） */
+  function parseLrc(lrc) {
+    if (!lrc) return [];
+    var lines = [];
+    lrc.split(/\r?\n/).forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) return;
+      // 先收集全部时间标签，再按「标签 → 其后到下一标签的文本」配对：
+      // 普通 LRC（一行一个标签）与增强 LRC（一行多标签，实现逐字/逐词时间轴）都能解析。
+      var re = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g, m, tags = [];
+      while ((m = re.exec(line)) !== null) tags.push({ t: timeOf(m), at: m.index, end: re.lastIndex });
+      if (!tags.length) return;                       // 无时间标签（纯文本行，如未标注的说明）
+      var segs = tags.map(function (tag, i) {
+        var nextAt = i + 1 < tags.length ? tags[i + 1].at : line.length;
+        return [tag.t, line.slice(tag.end, nextAt)];
+      });
+      var fullText = segs.map(function (s) { return s[1]; }).join("");
+      if (!fullText.trim()) return;                   // 空行（只有标签没有文字）
+      lines.push({ time: segs[0][0], text: fullText, chars: buildChars(segs) });
+    });
+    lines.sort(function (a, b) { return a.time - b.time; });
+    return lines;
+  }
+  function timeOf(m) {
+    var min = parseInt(m[1], 10) || 0, sec = parseInt(m[2], 10) || 0, frac = m[3] || "0";
+    // 与 APP LyricParser.parseTime 一致：3 位=毫秒 / 2 位=厘秒 / 1 位=分秒
+    var ms = frac.length === 3 ? parseInt(frac, 10)
+      : (frac.length === 2 ? parseInt(frac, 10) * 10 : parseInt(frac, 10) * 100);
+    return min * 60000 + sec * 1000 + ms;
+  }
+  /** 与 APP buildChars 同算法：片段窗口内按非空白字数均分逐字渐入 */
+  function buildChars(segs) {
+    var chars = [], n = segs.length;
+    for (var i = 0; i < n; i++) {
+      var time = segs[i][0], text = segs[i][1];
+      if (!text) continue;
+      var nextTime;
+      if (i + 1 < n) {
+        var j = i + 1;
+        while (j < n && !String(segs[j][1] || "").trim()) j++;
+        nextTime = j < n ? segs[j][0] : time + DEFAULT_WINDOW_MS;
+      } else {
+        nextTime = time + DEFAULT_WINDOW_MS;
+      }
+      var windowMs = Math.max(DEFAULT_WINDOW_MS, nextTime - time);
+      var isBlankOnly = !text.replace(/[ \u3000\t]/g, "");
+      if (isBlankOnly) { chars.push({ c: text.charAt(0), s: time, e: time }); continue; }
+      var nonSpace = text.split("").filter(function (c) { return c !== " " && c !== "\u3000" && c !== "\t"; });
+      if (nonSpace.length > 1) {
+        var step = windowMs / nonSpace.length, li = 0;
+        text.split("").forEach(function (c) {
+          if (c === " " || c === "\u3000" || c === "\t") chars.push({ c: c, s: time, e: time });
+          else { li++; chars.push({ c: c, s: time, e: time + Math.round(li * step) }); }
+        });
+      } else {
+        text.split("").forEach(function (c) {
+          if (c === " " || c === "\u3000" || c === "\t") chars.push({ c: c, s: time, e: time });
+          else chars.push({ c: c, s: time, e: nextTime });
+        });
+      }
+    }
+    return chars;
+  }
+  function findActiveIndex(lines, posMs) {
+    var lo = 0, hi = lines.length - 1, idx = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (lines[mid].time <= posMs) { idx = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return idx;
+  }
+  /** 逐字高亮：只在"当前行变化"时重建 span，之后每 tick 只写颜色（不重建 → 不跳动） */
+  function paintLyric(posMs) {
+    var el = $("lyricLine");
+    if (!state.lyrics.length) {
+      if (el.textContent !== "") el.textContent = "";
+      return;
+    }
+    var idx = findActiveIndex(state.lyrics, posMs);
+    if (idx !== state.lyricLineIdx) {
+      state.lyricLineIdx = idx;
+      var line = idx >= 0 ? state.lyrics[idx] : null;
+      el.innerHTML = "";
+      state.lyricSpanEls = null;
+      if (!line) { el.textContent = ""; return; }
+      var frag = document.createDocumentFragment();
+      var spans = [];
+      line.chars.forEach(function (ch) {
+        if (ch.c === " " || ch.c === "\u3000" || ch.c === "\t") {
+          frag.appendChild(document.createTextNode(ch.c));
+        } else {
+          var s = document.createElement("span");
+          s.textContent = ch.c;
+          frag.appendChild(s);
+          spans.push({ el: s, ch: ch });
+        }
+      });
+      el.appendChild(frag);
+      state.lyricSpanEls = spans;
+    }
+    if (!state.lyricSpanEls) return;
+    // 配色缓存：每 tick 都调 getComputedStyle 会触发强制样式计算（250ms 一次不划算）；
+    // 系统深浅色切换时由 matchMedia 监听清空缓存重新读取。
+    if (!state._colors) {
+      var cs = getComputedStyle(document.documentElement);
+      state._colors = {
+        accent: cs.getPropertyValue("--accent").trim() || "#4ADEDE",
+        dim: cs.getPropertyValue("--on-surface-variant").trim() || "#C6C5D0"
+      };
+    }
+    var accent = state._colors.accent, dim = state._colors.dim;
+    state.lyricSpanEls.forEach(function (o) {
+      var p = charProgress(o.ch, posMs);
+      var col = mix(dim, accent, p);
+      if (o.el._col !== col) { o.el.style.color = col; o.el._col = col; }
+      var hl = p >= 1;
+      if (o.el._hl !== hl) { o.el.classList.toggle("hl", hl); o.el._hl = hl; }
+    });
+  }
+  /** smoothstep（与 APP LyricParser.charProgress 完全一致） */
+  function charProgress(c, posMs) {
+    var span = Math.max(1, c.e - c.s);
+    var raw = Math.min(1, Math.max(0, (posMs - c.s) / span));
+    return raw * raw * (3 - 2 * raw);
+  }
+  /** 两个 hex 颜色按 t 混合（对应 Compose 的 lerp(Color, Color, t)） */
+  function mix(a, b, t) {
+    var ca = hex(a), cb = hex(b);
+    if (!ca || !cb) return b;
+    var r = Math.round(ca[0] + (cb[0] - ca[0]) * t);
+    var g = Math.round(ca[1] + (cb[1] - ca[1]) * t);
+    var bl = Math.round(ca[2] + (cb[2] - ca[2]) * t);
+    return "rgb(" + r + "," + g + "," + bl + ")";
+  }
+  function hex(s) {
+    s = String(s || "").trim();
+    if (s.charAt(0) !== "#") return null;
+    if (s.length === 4) s = "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    if (s.length !== 7) return null;
+    return [parseInt(s.substr(1, 2), 16), parseInt(s.substr(3, 2), 16), parseInt(s.substr(5, 2), 16)];
+  }
+
+  /* ══ 房主控场（登录且为房主）══ */
+  function ownerUpdate(opts) {
+    var st = state.lastStatus;
+    if (!st) return Promise.resolve();
+    var song = st.song;
+    var params = {
+      action: "update", room: ROOM, uid: state.uid,
+      position: String(Math.max(0, Math.round(opts && opts.position != null ? opts.position : shownMs()))),
+      playing: String((opts && opts.playing != null ? opts.playing : st.playing) ? "1" : "0")
+    };
+    // 必须带上当前歌曲信息：update.php 在 song_id 为空时会清空房间当前歌曲
+    if (song) {
+      params.song_id = song.id; params.song_source = song.source;
+      params.song_name = song.name || ""; params.song_artist = song.artist || "";
+      params.song_album = song.album || ""; params.song_cover = song.cover || "";
+      params.song_duration = String(song.duration || 0);
+    }
+    return api("update", params, { method: "POST" })
+      .then(function () { poll(); })
+      .catch(function (e) { toast(e.message || "操作失败"); });
+  }
+  function ownerSkip(delta) {
+    var st = state.lastStatus;
+    if (!st) return;
+    var q = st.queue || [];
+    if (!q.length) { toast("队列为空，先点歌"); return; }
+    var idx = -1;
+    if (st.song) {
+      for (var i = 0; i < q.length; i++) {
+        if (q[i].id === st.song.id && q[i].source === st.song.source) { idx = i; break; }
+      }
+    }
+    var next = idx < 0 ? 0 : (idx + delta + q.length) % q.length;
+    var s = q[next];
+    api("update", {
+      action: "update", room: ROOM, uid: state.uid,
+      song_id: s.id, song_source: s.source, song_name: s.name || "",
+      song_artist: s.artist || "", song_album: s.album || "",
+      song_cover: s.cover || "", song_duration: String(s.duration || 0),
+      position: "0", playing: "1"
+    }, { method: "POST" })
+      .then(function () { poll(); toast(delta > 0 ? "已切到下一首" : "已切到上一首"); })
+      .catch(function (e) { toast(e.message || "切歌失败"); });
+  }
+
+  /* ══ 搜索点歌（登录账户后可用）══ */
+  var searchSource = "qq";
+  function renderSearchResults(list) {
+    var box = $("searchResults");
+    if (!list.length) {
+      box.innerHTML = '<div class="hint card muted" style="margin-top:8px">没有找到相关歌曲</div>';
+      return;
+    }
+    reconcile(box, list,
+      function (s) { return "s:" + (s.source || searchSource) + ":" + s.id; },
+      function () {
+        var d = document.createElement("div");
+        d.className = "srcline";
+        d.innerHTML = '<div class="grow"><div class="t ellipsis"></div><div class="s ellipsis"></div></div>'
+          + '<button class="btn ghost sm play">试听</button><button class="btn sm add">点歌</button>';
+        // 2026-09-13：试听始终可用（本地播放、不入队、不影响 APP）
+        d.querySelector(".play").addEventListener("click", function () {
+          var song = d.querySelector(".add")._song;
+          if (song) freePlaySong(song);
+        });
+        return d;
+      },
+      function (node, s) {
+        setText(node.querySelector(".t"), s.name);
+        setText(node.querySelector(".s"), (s.artist || "") + " · " + fmt(s.duration));
+        var btn = node.querySelector(".add");
+        btn._song = s;
+        // 点歌按钮三态：可点歌 / 等待批准（禁用）/ 申请点歌（点击提交申请）
+        if (state.canOrder) {
+          if (btn.textContent !== "点歌" && btn.textContent !== "已添加") btn.textContent = "点歌";
+          btn.disabled = btn.textContent === "已添加";
+        } else if (state.orderRequest === 1) {
+          setText(btn, "等待批准"); btn.disabled = true;
+        } else {
+          setText(btn, "申请点歌"); btn.disabled = false;
+        }
+        if (!btn._bound) {
+          btn._bound = true;
+          btn.addEventListener("click", function () {
+            var song = btn._song;
+            if (!song) return;
+            if (!state.canOrder) { requestOrderPermission(); return; }
+            btn.disabled = true;
+            api("add_song", {
+              room: ROOM, uid: state.uid, song_id: song.id, song_source: song.source || searchSource,
+              song_name: song.name || "", song_artist: song.artist || "", song_album: song.album || "",
+              song_cover: song.cover || "", song_duration: String(song.duration || 0)
+            }, { method: "POST" })
+              .then(function () { toast("已加入队列"); setText(btn, "已添加"); btn.disabled = true; poll(); })
+              .catch(function (e) {
+                btn.disabled = false;
+                toast(e.message || "点歌失败");
+                // 无权限（例如房主撤回了授权）→ 刷新按钮态
+                if (e.code === 6) poll();
+              });
+          });
+        }
+      });
+  }
+  function doSearch() {
+    var kw = ($("searchInput").value || "").trim();
+    if (!kw) { toast("输入歌名或歌手"); return; }
+    var box = $("searchResults");
+    box.innerHTML = '<div class="hint card muted" style="margin-top:8px">搜索中…</div>';
+    var qs = "q=" + encodeURIComponent(kw);
+    var primaryUrl = BASE + (searchSource === "netease" ? "/wy" : "/qq") + "/api/search?" + qs;
+    var fallbackUrl = BASE + (searchSource === "netease" ? "/qq" : "/wy") + "/api/search?" + qs;
+    apiFetch(primaryUrl).then(function (r) { return r.json(); }).then(function (j) {
+      var arr = (j && j.data) || [];
+      if (!arr.length) {
+        // 首选源无结果 → 回落另一源（两源互补：QQ 源偶发空结果时仍能点歌）
+        return apiFetch(fallbackUrl).then(function (r) { return r.json(); })
+          .then(function (j2) { return ((j2 && j2.data) || []).slice(0, 15); });
+      }
+      return arr.slice(0, 15);
+    }).then(function (arr) { renderSearchResults(arr); })
+      .catch(function () { toast("搜索失败，请稍后重试"); box.innerHTML = ""; });
+  }
+
+  // 系统深浅色切换：清歌词配色缓存（CSS 变量值变了）并立即重绘一次
+  if (window.matchMedia) {
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    var onThemeChange = function () { state._colors = null; if (state.last) paintLyric(shownMs()); };
+    if (mq.addEventListener) mq.addEventListener("change", onThemeChange);
+    else if (mq.addListener) mq.addListener(onThemeChange);
+  }
+
+  /* ══ 事件绑定 ══ */
+  $("joinBtn").addEventListener("click", function () {
+    var name = ($("nickInput").value || "").trim() || state.nickname;
+    if (!name) { toast("请先填一个昵称"); return; }
+    if (!ROOM || ROOM.length !== 6) { toast("房间号无效"); return; }
+    $("joinBtn").disabled = true;
+    join(name).catch(function (e) { $("joinBtn").disabled = false; toast(e.message || "加入失败"); });
+  });
+  $("nickInput").addEventListener("keydown", function (e) { if (e.key === "Enter") $("joinBtn").click(); });
+  $("startBtn").addEventListener("click", function () {
+    state.unlocked = true;
+    if (!state.last || !state.last.key) { toast("房主还没开始播放"); return; }
+    // 2026-09-13：按 key 判断（旧实现只看 audio.src，切歌后 key 变了但 src 还在 → 播的是上一首）
+    var st0 = state.lastStatus;
+    if (st0 && shouldReloadAudio(state.listenMode, state.audioKey, state.songKey, !!audio.src)) {
+      toast("正在获取音频…");
+      var target = (state.listenMode === "free" && state.freeSong) ? state.freeSong : st0.song;
+      if (target) loadAudio(target);
+      return;
+    }
+    if (!audio.src) { toast("正在获取音频…"); return; }
+    seekAudio(true);
+  });
+  $("leaveBtn").addEventListener("click", function () {
+    stopTimers();
+    state.listenMode = "follow"; state.ownerBackPending = false; state.ownerBackTicks = 0;
+    state.freeSong = null; applyModeUi();
+    api("leave", { room: ROOM, uid: state.uid }, { method: "POST" }).catch(function () {});
+    state.joined = false;
+    closeSheet();
+    $("mainView").classList.add("hide");
+    $("joinView").classList.remove("hide");
+    $("joinBtn").disabled = false;
+    toast("已退出房间");
+  });
+  // 成员卡：打开完整成员弹层（2026-09-13 由就地展开改为 APP 同款底部弹窗）
+  $("membersCard").addEventListener("click", function () { openMembersSheet(); });
+  function openMembersSheet() {
+    openSheet("members", "房间成员", "", '<div id="memberList"></div>', function (d) {
+      setText($("sheetSub"), (d.members || []).length + " 位成员 · "
+        + (d.members || []).filter(function (m) { return m.online; }).length + " 人在线");
+      renderMemberList(d.members || []);
+    });
+  }
+  // 聊天入口：打开弹层（2026-09-13 由底部栏改为 APP 式底部弹层）
+  $("chatEntry").addEventListener("click", function () { openChatSheet(); });
+  function openChatSheet() {
+    state.chatOpen = true; state.unread = 0;
+    openSheet("chat", "房间聊天", "", 
+      '<div class="chatlist" id="chat"></div>'
+      + '<div class="row chatbar" style="gap:8px"><input id="chatInput" type="text" maxlength="200" placeholder="说点什么…" autocomplete="off">'
+      + '<button class="btn" id="sendBtn" style="flex:none">发送</button></div>',
+      function (d) { renderChat(d.chat || []); renderChatTitle(d); });
+    $("sendBtn").addEventListener("click", sendChat);
+    $("chatInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendChat(); });
+    $("chatInput").focus();
+  }
+  /** 弹层副标题：消息条数（对齐 APP「N 条消息」） */
+  function renderChatTitle(d) {
+    setText($("sheetSub"), ((d.chat || []).length) + " 条消息 · 与房间成员实时交流");
+  }
+  function sendChat() {
+    var text = ($("chatInput").value || "").trim();
+    if (!text) return;
+    $("chatInput").value = "";
+    api("chat_send", { room: ROOM, uid: state.uid, text: text }, { method: "POST" })
+      .then(function () { poll(); })
+      .catch(function (e) { toast(e.message || "发送失败"); });
+  }
+
+  // 账户登录
+  $("loginToggle").addEventListener("click", function () {
+    if (state.listenId) {
+      if (confirm("已登录：" + state.nickname + "\n\n点「确定」退出登录（回到访客身份）")) {
+        state.token = ""; state.listenId = ""; state.nickname = "";
+        state.avatar = ""; state.username = ""; state.bio = "";
+        state.uid = "web" + Math.random().toString(36).slice(2, 11);
+        saveIdentity(); applyLoginUi();
+        toast("已退出账户登录（下次加入为访客）");
+      }
+      return;
+    }
+    $("loginBox").classList.toggle("hide");
+    if (!$("loginBox").classList.contains("hide")) $("userInput").focus();
+  });
+  $("cancelLoginBtn").addEventListener("click", function () { $("loginBox").classList.add("hide"); });
+  $("doLoginBtn").addEventListener("click", function () {
+    var u = ($("userInput").value || "").trim(), p = $("passInput").value || "";
+    if (!u || !p) { toast("请输入用户名和密码"); return; }
+    var oldUid = state.uid;
+    $("doLoginBtn").disabled = true;
+    accountLogin(u, p)
+      .then(function () {
+        $("passInput").value = "";
+        $("nickInput").value = state.nickname;
+        $("doLoginBtn").disabled = false;
+        return switchIdentityAfterLogin(oldUid);
+      })
+      .catch(function (e) { $("doLoginBtn").disabled = false; toast(e.message || "登录失败"); });
+  });
+
+  // 房主控场
+  $("orderPermBtn").addEventListener("click", requestOrderPermission);
+  $("fromPlaylistBtn").addEventListener("click", openPlaylistSheet);
+  $("qrBtn").addEventListener("click", openQrSheet);
+  $("copyRoomBtn").addEventListener("click", function () { copyText(ROOM, "房间号已复制"); });
+  $("reqBtn").addEventListener("click", openOrdersSheet);
+
+  // 弹层关闭（遮罩点击 / 关闭按钮 / Esc）
+  $("sheetClose").addEventListener("click", closeSheet);
+  $("sheetMask").addEventListener("click", closeSheet);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSheet(); });
+
+  // 自由收听控制（2026-09-13）：仅本地播放，不写服务端 → 不与 APP 端抢控制
+  $("freeToggleBtn").addEventListener("click", freeToggle);
+  $("freePrevBtn").addEventListener("click", function () { freePlay(state.freeIdx - 1); });
+  $("freeNextBtn").addEventListener("click", function () { freePlay(state.freeIdx + 1); });
+  $("resumeBtn").addEventListener("click", exitFreeMode);
+
+  $("toggleBtn").addEventListener("click", function () {
+    var st = state.lastStatus;
+    if (!st || !st.song) { toast("还没有正在播放的歌"); return; }
+    ownerUpdate({ playing: !st.playing });
+  });
+  $("nextBtn").addEventListener("click", function () { ownerSkip(1); });
+  $("prevBtn").addEventListener("click", function () { ownerSkip(-1); });
+  $("seekInput").addEventListener("pointerdown", function () { $("seekInput")._dragging = true; });
+  $("seekInput").addEventListener("pointerup", function () { $("seekInput")._dragging = false; });
+  $("seekBtn").addEventListener("click", function () {
+    var st = state.lastStatus, dur = st && st.song ? (st.song.duration || 0) : 0;
+    if (!dur) { toast("当前歌曲没有时长信息"); return; }
+    ownerUpdate({ position: Math.round(parseFloat($("seekInput").value) / 1000 * dur * 1000) });
+  });
+
+  // 搜索点歌
+  $("searchBtn").addEventListener("click", doSearch);
+  $("searchInput").addEventListener("keydown", function (e) { if (e.key === "Enter") doSearch(); });
+  $("srcQQ").addEventListener("click", function () { setSource("qq"); });
+  $("srcWY").addEventListener("click", function () { setSource("netease"); });
+  function setSource(s) {
+    searchSource = s;
+    $("srcQQ").className = "btn sm" + (s === "qq" ? "" : " ghost");
+    $("srcWY").className = "btn sm" + (s === "netease" ? "" : " ghost");
+    setText($("srcHint"), s === "qq" ? "QQ 音乐" : "网易云");
+  }
+
+  /* ══ 启动 ══ */
+  function boot() {
+    setText($("joinRoomId"), ROOM || "------");
+    setSource("qq");
+    if (!ROOM || ROOM.length !== 6) {
+      setText($("joinHint"), "链接不完整：缺少房间号，请重新扫码");
+      $("joinBtn").disabled = true;
+      $("joinView").classList.remove("hide");
+      return;
+    }
+    var saved = loadIdentity();
+    if (saved) {
+      state.token = saved.token || "";
+      state.listenId = saved.listenId || "";
+      state.nickname = saved.nickname || "";
+      state.avatar = saved.avatar || "";
+      state.username = saved.username || "";
+      state.bio = saved.bio || "";
+      if (state.listenId) state.uid = "a_" + state.listenId;
+      else if (saved.uid) state.uid = saved.uid;
+      if (saved.name) $("nickInput").value = saved.name;
+      if (state.listenId) $("nickInput").value = state.nickname;
+      setText($("joinHint"), state.listenId
+        ? ("已登录 " + state.nickname + " · 点「加入一起听」进入（头像与 APP 同步）")
+        : "已记住你的昵称，点「加入一起听」进入");
+    }
+    applyLoginUi();
+    $("joinView").classList.remove("hide");
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

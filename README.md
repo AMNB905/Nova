@@ -1,0 +1,97 @@
+# ammusic-go
+
+PHP/Node 版 AMmusic 后端的高并发 Go 重写版。HTTP 路径、参数、返回结构保持兼容（含可选的 `/Music` 部署前缀）。
+
+## 组成
+
+| 包 | 对应原实现 |
+| --- | --- |
+| `internal/source/qq` | `qq/`（搜索/直链/歌词/MV/每日推荐/听歌识曲/QRC 解密） |
+| `internal/source/wy` | `wy/`（网易云 eapi/weapi、扫码登录） |
+| `internal/source/qs` | `qs/`（汽水音乐签名服务客户端、KRC、 soda 解密流） |
+| `internal/source/bd` | `am-bodian`（波点解析、Pay3 解锁、LRCX） |
+| `internal/source/sy` | `sy/`（首页推荐聚合） |
+| `internal/source/xk` | `xk/`（星空壁纸快照 API） |
+| `internal/source/sv` | `sv/`（抖音/快手/B 站分享链接解析） |
+| `internal/accounts` | `Accounts/`（账户、云库、好友、聊天、历史） |
+| `internal/rooms` | `api.php` + `src/`（一起听，MySQL） |
+| `internal/system` | `System/`（公告/更新/面板/Cookie 管理） |
+| `internal/upload` | `Upload.php` |
+| `internal/security` | `security/`（设备票据、签名、风控、激活） |
+
+## 依赖
+
+- Go 1.24+
+- MySQL 8 / MariaDB（账户、一起听、公告；库名可自定，表由程序自动创建）
+- Redis 6+（票据、nonce、限流、Cookie 覆盖库、缓存）
+
+## 构建
+
+```bash
+go build -o ammusic ./cmd/ammusic
+```
+
+静态资源已放在 `data/`（QQ 播放器页面、xk 快照、Accounts 头像/语音、guide、Musiccard 等）。
+
+## 配置
+
+从旧 PHP 目录生成配置（会读取 keyring、Cookie、DSN、各模块密钥并写入 `config.json`）：
+
+```bash
+go run ./cmd/amconfig \
+  -legacy ../_src/backend/docroot/AMmusic \
+  -bodian ../_src/bodian
+```
+
+也可以复制 `config.example.json` 手工填写。所有项都支持环境变量覆盖，常用：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `AMMUSIC_CONFIG` | 配置文件路径（默认 `config.json`） |
+| `AM_ADDR` | 监听地址，默认 `0.0.0.0:8300` |
+| `AM_MYSQL_DSN` / `ROOM_DB_DSN` | MySQL DSN |
+| `AM_MYSQL_MAX_OPEN` / `AM_MYSQL_MAX_IDLE` | MySQL 连接池上限，默认 8 / 2 |
+| `AM_REDIS_ADDR` / `AM_REDIS_PASSWORD` / `AM_REDIS_DB` | Redis |
+| `AM_REDIS_POOL` | Redis 连接池上限，默认 8 |
+| `AM_MEMORY_LIMIT_MB` | Go runtime 软内存预算，默认 768 MiB；设为 `0` 可关闭 |
+| `AM_MAX_CONCURRENT_REQUESTS` | 同时处理的普通请求数，默认 32，最大 256 |
+| `AM_MAX_CONCURRENT_UPLOADS` | 同时处理的上传数，默认 2，最大 16 |
+| `AM_URL_PREFIXES` | 需要剥离的路径前缀，逗号分隔（默认 `/Music`） |
+| `AM_ALLOW_MEMORY=1` | Redis 不可用时降级到进程内缓存（仅单实例调试） |
+| `AM_LEGACY_ACCOUNTS_DIR` | 旧 `Accounts/data` 目录；`users` 表为空时一次性导入（用户/云库/历史/好友/聊天/邀请/Cookie） |
+| `AM_TLS_CERT` / `AM_TLS_KEY` | 直接以 HTTPS 启动 |
+| `QISHUI_*`、`BD_*` | 汽水签名服务与波点凭证 |
+
+`config.json`、`data/cookies/`、`data/bodian/`、`data/qishui/` 含凭据，注意文件权限，不要提交到仓库。
+
+## 低配部署与性能监控
+
+默认值按单实例、2 核 / 2 GB 主机取保守值：Go runtime 软内存预算 768 MiB、普通请求并发 32、上传并发 2、MySQL 池 8/2、Redis 池 8、上游每主机最多 16 个连接 / 8 个空闲连接；JSON 请求体最多缓存 8 MiB，上游完整响应最多读取 16 MiB。上传路径单独限流，并继续使用上传模块自身的 32 MiB 请求 / 10 MiB 单文件上限。可在 `config.example.json` 中调整 `mysqlMaxOpenConns`、`mysqlMaxIdleConns`、`memoryLimitMb`、`maxConcurrentRequests`、`maxConcurrentUploads` 和 `upstream` 下的连接 / 响应上限；环境变量也可覆写常用资源项。Go 内存限制是软限制，若 MySQL/Redis 也部署在同一台 2 GB 主机上，应结合实际峰值下调应用预算或外置数据服务。
+
+登录后台后可从顶部 **性能监控** 打开面板，也可直接访问 `/System/performance.php`（子目录部署时加 `/Music` 前缀）。使用 `system.adminPassword` 登录。面板展示进程 CPU、Go 堆、Goroutine、并发请求、累计错误、最近请求延迟分位数和按模块聚合的路由统计；数据仅在本进程内采样，最近样本最多保留 4096 条，不保存查询参数、请求体或客户端 IP。页面每 10 秒读取一次本机快照，不会触发音乐平台上游请求。该面板不依赖 MySQL。
+
+## 运行
+
+```bash
+./ammusic            # 读取 ./config.json
+./ammusic -config /etc/ammusic/config.json
+```
+
+服务默认监听 8300。若沿用原来的反向代理/子目录部署，把站点根指向本服务并把 `/Music` 前缀保留即可；程序会自动剥离。
+
+## 激活协议
+
+客户端首启调用 `POST /Music/security/activate.php`，body：
+
+```json
+{"keyId":"k3","fp":{"androidId":"...","model":"..."},"ts":1712345678,"nonce":"<hex16>"}
+```
+
+签名 `X-Am-Sign = HMAC-SHA256(appSecret, "POST\n<原始路径>\n<排序后query>\nSHA256(body)\nTS\nNONCE")`，返回 `ticket/sessionKey`。之后所有业务请求带 `X-Am-App/X-Am-Ticket/X-Am-Ts/X-Am-Nonce/X-Am-Sign`。
+
+## 与原实现的差异
+
+- PHP 的文件锁 + JSON 全量重写改为 MySQL 行级写入 + Redis 原子操作；返回结构不变。
+- QQ/网易/汽水/波点共用连接池化上游客户端；汽水解密结果落盘并支持 Range，同一曲目并发只解密一次。
+- 静态资源从 `data/` 读取；旧 `System/data/cookies.php` 在 `amconfig` 中自动迁移到 `data/cookies/`。
+- 旧包里 `panel/` 依赖未随包发布的 `panel/lib.php`，`apps/`、`qq-dev/`、`ApiAuth/` 为历史/调试副本，未纳入本服务；`u_*.php`、`x.php` 是部署/调试脚本，按安全原因不迁移。

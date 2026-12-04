@@ -1,0 +1,240 @@
+package accounts
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// EnsureSchema creates every table used by the accounts module. It is safe to
+// call on every boot (CREATE TABLE IF NOT EXISTS) and is a no-op when the
+// process has no MySQL connection.
+func EnsureSchema(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return nil
+	}
+	for _, stmt := range schemaStatements {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("accounts schema: %w", err)
+		}
+	}
+	return nil
+}
+
+var schemaStatements = []string{
+	`CREATE TABLE IF NOT EXISTS users (
+		uid VARCHAR(64) NOT NULL,
+		username VARCHAR(32) NOT NULL,
+		nickname VARCHAR(64) NOT NULL DEFAULT '',
+		avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		bio VARCHAR(255) NOT NULL DEFAULT '',
+		profile_theme VARCHAR(32) NOT NULL DEFAULT 'aurora',
+		status_emoji VARCHAR(32) NOT NULL DEFAULT '🎧',
+		status_text VARCHAR(255) NOT NULL DEFAULT '',
+		status_cover VARCHAR(1024) NOT NULL DEFAULT '',
+		status_song VARCHAR(255) NOT NULL DEFAULT '',
+		status_lyric VARCHAR(1024) NOT NULL DEFAULT '',
+		banner VARCHAR(1024) NOT NULL DEFAULT '',
+		wallpaper VARCHAR(1024) NOT NULL DEFAULT '',
+		listen_id CHAR(10) NOT NULL DEFAULT '',
+		last_active_at DATETIME(3) NULL,
+		password_hash VARCHAR(255) NOT NULL,
+		created_at DATETIME(3) NOT NULL,
+		history_public TINYINT(1) NOT NULL DEFAULT 1,
+		netease_uid VARCHAR(32) NOT NULL DEFAULT '',
+		netease_nickname VARCHAR(64) NOT NULL DEFAULT '',
+		netease_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		qq_uin VARCHAR(32) NOT NULL DEFAULT '',
+		qq_nickname VARCHAR(64) NOT NULL DEFAULT '',
+		qq_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		favorite_pinned_keys JSON NULL,
+		favorite_custom_order JSON NULL,
+		banned TINYINT(1) NOT NULL DEFAULT 0,
+		banned_at DATETIME(3) NULL,
+		PRIMARY KEY (uid),
+		UNIQUE KEY uk_users_username (username),
+		UNIQUE KEY uk_users_listen_id (listen_id),
+		KEY idx_users_created (created_at)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS sessions (
+		token_hash CHAR(64) NOT NULL,
+		user_id VARCHAR(64) NOT NULL,
+		expires_at DATETIME(3) NOT NULL,
+		created_at DATETIME(3) NOT NULL,
+		PRIMARY KEY (token_hash),
+		KEY idx_sessions_user (user_id),
+		KEY idx_sessions_expiry (expires_at)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS library_meta (
+		uid VARCHAR(64) NOT NULL,
+		revision BIGINT NOT NULL DEFAULT 0,
+		updated_at VARCHAR(64) NOT NULL DEFAULT '',
+		PRIMARY KEY (uid)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS playlists (
+		uid VARCHAR(64) NOT NULL,
+		id VARCHAR(64) NOT NULL,
+		name VARCHAR(255) NOT NULL DEFAULT '',
+		created_at VARCHAR(64) NOT NULL DEFAULT '',
+		cover VARCHAR(1024) NOT NULL DEFAULT '',
+		is_public TINYINT(1) NOT NULL DEFAULT 0,
+		updated_at VARCHAR(64) NOT NULL DEFAULT '',
+		pinned_keys JSON NULL,
+		custom_order JSON NULL,
+		migrated_from JSON NULL,
+		position INT NOT NULL DEFAULT 0,
+		meta JSON NOT NULL,
+		PRIMARY KEY (uid, id),
+		KEY idx_playlists_uid_pos (uid, position)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS playlist_songs (
+		uid VARCHAR(64) NOT NULL,
+		playlist_id VARCHAR(64) NOT NULL,
+		source VARCHAR(32) NOT NULL DEFAULT 'qq',
+		song_id VARCHAR(191) NOT NULL DEFAULT '',
+		position INT NOT NULL DEFAULT 0,
+		song JSON NOT NULL,
+		PRIMARY KEY (uid, playlist_id, source, song_id),
+		KEY idx_ps_uid_pl_pos (uid, playlist_id, position)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS favorites (
+		uid VARCHAR(64) NOT NULL,
+		source VARCHAR(32) NOT NULL DEFAULT 'qq',
+		song_id VARCHAR(191) NOT NULL DEFAULT '',
+		position INT NOT NULL DEFAULT 0,
+		song JSON NOT NULL,
+		PRIMARY KEY (uid, source, song_id),
+		KEY idx_favorites_uid_pos (uid, position)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS library_tombstones (
+		kind VARCHAR(24) NOT NULL,
+		uid VARCHAR(64) NOT NULL,
+		tkey VARCHAR(400) NOT NULL,
+		deleted_at VARCHAR(64) NOT NULL DEFAULT '',
+		meta JSON NOT NULL,
+		PRIMARY KEY (kind, uid, tkey)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS history (
+		uid VARCHAR(64) NOT NULL,
+		source VARCHAR(32) NOT NULL DEFAULT 'qq',
+		song_id VARCHAR(191) NOT NULL DEFAULT '',
+		name VARCHAR(255) NOT NULL DEFAULT '',
+		artist VARCHAR(255) NOT NULL DEFAULT '',
+		album VARCHAR(255) NOT NULL DEFAULT '',
+		cover VARCHAR(1024) NOT NULL DEFAULT '',
+		duration INT NOT NULL DEFAULT 0,
+		play_count INT NOT NULL DEFAULT 0,
+		listen_sec BIGINT NOT NULL DEFAULT 0,
+		last_at BIGINT NOT NULL DEFAULT 0,
+		meta JSON NOT NULL,
+		PRIMARY KEY (uid, source, song_id),
+		KEY idx_history_uid_last (uid, last_at),
+		KEY idx_history_uid_count (uid, play_count)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS history_totals (
+		uid VARCHAR(64) NOT NULL,
+		listen_sec BIGINT NOT NULL DEFAULT 0,
+		play_count BIGINT NOT NULL DEFAULT 0,
+		PRIMARY KEY (uid)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS likes (
+		target_uid VARCHAR(64) NOT NULL,
+		liker_uid VARCHAR(64) NOT NULL,
+		created_at DATETIME(3) NOT NULL,
+		PRIMARY KEY (target_uid, liker_uid),
+		KEY idx_likes_liker (liker_uid)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS visits (
+		uid VARCHAR(64) NOT NULL,
+		visitor_id VARCHAR(64) NOT NULL,
+		visitor_name VARCHAR(64) NOT NULL DEFAULT '',
+		visitor_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		time VARCHAR(40) NOT NULL DEFAULT '',
+		updated_at DATETIME(3) NOT NULL,
+		PRIMARY KEY (uid, visitor_id),
+		KEY idx_visits_uid_time (uid, updated_at)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS friend_requests (
+		to_uid VARCHAR(64) NOT NULL,
+		from_uid VARCHAR(64) NOT NULL,
+		from_username VARCHAR(32) NOT NULL DEFAULT '',
+		from_nickname VARCHAR(64) NOT NULL DEFAULT '',
+		from_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		ts BIGINT NOT NULL DEFAULT 0,
+		PRIMARY KEY (to_uid, from_uid),
+		KEY idx_freq_to_ts (to_uid, ts)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS friendships (
+		uid VARCHAR(64) NOT NULL,
+		friend_uid VARCHAR(64) NOT NULL,
+		created_at DATETIME(3) NOT NULL,
+		PRIMARY KEY (uid, friend_uid),
+		KEY idx_friendships_friend (friend_uid)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS conversations (
+		owner_uid VARCHAR(64) NOT NULL,
+		conv_id VARCHAR(140) NOT NULL,
+		peer_uid VARCHAR(64) NOT NULL DEFAULT '',
+		peer_username VARCHAR(32) NOT NULL DEFAULT '',
+		peer_nickname VARCHAR(64) NOT NULL DEFAULT '',
+		peer_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		last_text VARCHAR(700) NOT NULL DEFAULT '',
+		last_ts BIGINT NOT NULL DEFAULT 0,
+		unread INT NOT NULL DEFAULT 0,
+		PRIMARY KEY (owner_uid, conv_id),
+		KEY idx_conversations_owner_ts (owner_uid, last_ts)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS messages (
+		id BIGINT NOT NULL AUTO_INCREMENT,
+		conv_id VARCHAR(140) NOT NULL,
+		from_uid VARCHAR(64) NOT NULL DEFAULT '',
+		to_uid VARCHAR(64) NOT NULL DEFAULT '',
+		from_name VARCHAR(64) NOT NULL DEFAULT '',
+		from_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		text VARCHAR(700) NOT NULL DEFAULT '',
+		ts BIGINT NOT NULL DEFAULT 0,
+		song JSON NULL,
+		kind VARCHAR(16) NOT NULL DEFAULT 'text',
+		media_url VARCHAR(1024) NOT NULL DEFAULT '',
+		duration INT NOT NULL DEFAULT 0,
+		PRIMARY KEY (id),
+		KEY idx_messages_conv_ts (conv_id, ts, id)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS room_invites (
+		id VARCHAR(32) NOT NULL,
+		to_uid VARCHAR(64) NOT NULL,
+		from_uid VARCHAR(64) NOT NULL DEFAULT '',
+		from_username VARCHAR(32) NOT NULL DEFAULT '',
+		from_nickname VARCHAR(64) NOT NULL DEFAULT '',
+		from_avatar VARCHAR(1024) NOT NULL DEFAULT '',
+		room_id VARCHAR(128) NOT NULL DEFAULT '',
+		room_name VARCHAR(64) NOT NULL DEFAULT '',
+		ts BIGINT NOT NULL DEFAULT 0,
+		status VARCHAR(16) NOT NULL DEFAULT 'pending',
+		PRIMARY KEY (id),
+		KEY idx_room_invites_to_ts (to_uid, ts)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS source_cookies (
+		uid VARCHAR(64) NOT NULL,
+		provider VARCHAR(16) NOT NULL,
+		value MEDIUMTEXT NOT NULL,
+		updated_at DATETIME(3) NOT NULL,
+		PRIMARY KEY (uid, provider)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+}

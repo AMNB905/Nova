@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QQ 音乐播放器 · PHP 版</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --bg: #f5f6fa; --card: #fff; --primary: #31c27c; --primary-d: #28a867;
+  --text: #1a1a1a; --text2: #888; --border: #eee; --shadow: 0 4px 20px rgba(0,0,0,.06);
+}
+body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+.header {
+  position: sticky; top: 0; z-index: 100; background: #fff;
+  padding: 14px 20px; display: flex; align-items: center; gap: 16px; box-shadow: 0 1px 6px rgba(0,0,0,.05);
+}
+.logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--primary); white-space: nowrap; }
+.logo .icon { width: 32px; height: 32px; border-radius: 8px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.search-box { flex: 1; display: flex; align-items: center; background: var(--bg); border-radius: 24px; padding: 8px 16px; max-width: 520px; }
+.search-box input { flex: 1; border: none; background: none; outline: none; font-size: 15px; color: var(--text); }
+.search-box button { border: none; background: var(--primary); color: #fff; border-radius: 20px; padding: 6px 18px; cursor: pointer; font-size: 14px; }
+.tabs { display: flex; gap: 4px; margin-left: auto; }
+.tab { padding: 8px 16px; border-radius: 20px; cursor: pointer; font-size: 14px; color: var(--text2); transition: .2s; }
+.tab.active { background: var(--primary); color: #fff; }
+.container { max-width: 1200px; margin: 20px auto; padding: 0 20px 140px; }
+.list-title { font-size: 16px; font-weight: 600; margin: 20px 0 12px; display: flex; align-items: center; gap: 8px; }
+.card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+table { width: 100%; border-collapse: collapse; }
+thead { background: #fafbfc; }
+th, td { padding: 12px 16px; text-align: left; font-size: 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { color: var(--text2); font-weight: 500; font-size: 13px; }
+tbody tr { cursor: pointer; transition: background .15s; }
+tbody tr:hover { background: #f0faf5; }
+tbody tr.playing { background: #e4f7ee; }
+.rank { color: var(--text2); width: 40px; }
+.song-name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.name { font-weight: 600; }
+.artist, .album-name { color: var(--text2); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.cover-thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }
+.play-btn { color: var(--primary); font-weight: 700; cursor: pointer; }
+.badge { background: #eaf7f0; color: var(--primary); font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+/* ===== 播放器底部 ===== */
+.player {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 200; background: #fff;
+  border-top: 1px solid var(--border); padding: 12px 24px; box-shadow: 0 -4px 20px rgba(0,0,0,.08);
+  display: flex; align-items: center; gap: 20px;
+}
+.player .info { display: flex; align-items: center; gap: 12px; min-width: 190px; }
+.player .info img { width: 56px; height: 56px; border-radius: 10px; }
+.player .info .t { font-weight: 600; font-size: 14px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.player .info .a { color: var(--text2); font-size: 12px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.player audio { flex: 1; height: 40px; }
+/* ===== 歌词 ===== */
+.lyric-panel {
+  position: fixed; right: 0; top: 62px; bottom: 90px; width: 360px; background: #fff;
+  box-shadow: -2px 0 20px rgba(0,0,0,.06); overflow-y: auto; padding: 20px; transition: transform .3s;
+  z-index: 150;
+}
+.lyric-panel.hidden { transform: translateX(100%); }
+.lyric-line { padding: 6px 0; color: var(--text2); font-size: 14px; line-height: 1.8; transition: .3s; }
+.lyric-line.active { color: var(--primary); font-weight: 700; font-size: 15px; }
+.lyric-toggle { border: none; background: none; color: var(--text2); font-size: 13px; cursor: pointer; padding: 4px 8px; }
+/* ===== 登录弹窗 ===== */
+.modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 300; display: none; align-items: center; justify-content: center; }
+.modal-mask.show { display: flex; }
+.modal { background: #fff; border-radius: 16px; padding: 30px; width: 340px; text-align: center; }
+.modal img { width: 220px; height: 220px; border-radius: 12px; }
+.modal .st { margin: 12px 0; font-size: 14px; color: var(--text2); }
+.modal button { margin-top: 10px; padding: 8px 24px; border: none; background: var(--primary); color: #fff; border-radius: 20px; cursor: pointer; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; padding: 16px; }
+.playlist-card { cursor: pointer; border-radius: 12px; overflow: hidden; transition: .2s; }
+.playlist-card:hover { transform: translateY(-4px); box-shadow: var(--shadow); }
+.playlist-card img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+.playlist-card .nm { padding: 10px 12px; font-weight: 600; font-size: 14px; }
+.playlist-card .sub { padding: 0 12px 12px; color: var(--text2); font-size: 12px; }
+.empty { text-align: center; color: var(--text2); padding: 60px 0; }
+.loading { text-align: center; color: var(--text2); padding: 40px; }
+#toast { position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; padding: 10px 24px; border-radius: 8px; z-index: 400; display: none; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo"><span class="icon">♪</span> QQ 音乐 · PHP</div>
+  <div class="search-box">
+    <input id="search-input" placeholder="搜索歌曲 / 歌单 / 专辑..." onkeydown="if(event.key==='Enter')doSearch()">
+    <button onclick="doSearch()">搜索</button>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="song" onclick="switchTab('song')">歌曲</button>
+    <button class="tab" data-tab="playlist" onclick="switchTab('playlist')">歌单</button>
+    <button class="tab" data-tab="album" onclick="switchTab('album')">专辑</button>
+    <button class="tab" data-tab="recommend" onclick="loadRecommend()">推荐</button>
+    <button class="tab" data-tab="login" onclick="openLogin()">登录</button>
+  </div>
+</div>
+
+<div class="container">
+  <div id="list-title" class="list-title">🔍 热门推荐 — 推荐歌单</div>
+  <div id="songs-view" class="card" style="display:none"></div>
+  <div id="grid-view" class="card" style="display:none"></div>
+  <div id="status" class="empty">加载中...</div>
+</div>
+
+<!-- 歌词面板 -->
+<div id="lyric-panel" class="lyric-panel hidden">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+    <b>歌词</b>
+    <button class="lyric-toggle" onclick="toggleLyricPanel()">收起</button>
+  </div>
+  <div id="lyric-content"></div>
+</div>
+
+<!-- 播放器 -->
+<div class="player">
+  <div class="info">
+    <img id="p-cover" src="" alt="">
+    <div>
+      <div id="p-name" class="t">选择一首歌曲</div>
+      <div id="p-artist" class="a"></div>
+    </div>
+  </div>
+  <audio id="audio" controls autoplay playsinline style="flex:1"></audio>
+  <button class="lyric-toggle" onclick="toggleLyricPanel()">歌词</button>
+</div>
+
+<!-- 登录弹窗 -->
+<div class="modal-mask" id="login-mask" onclick="if(event.target===this)closeLogin()">
+  <div class="modal">
+    <h3 style="margin-bottom:8px">扫码登录</h3>
+    <div id="login-type-select" style="margin-bottom:14px">
+      <button style="margin:4px" onclick="startLogin('qq')">QQ 登录</button>
+      <button style="margin:4px" onclick="startLogin('wx')">微信登录</button>
+    </div>
+    <img id="login-qr" src="" alt="" style="display:none">
+    <div id="login-status" class="st"></div>
+    <button id="login-close-btn" style="display:none" onclick="closeLogin()">关闭</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const api = {
+  search: q => fetch('/api/search?q=' + encodeURIComponent(q)).then(r => r.json()),
+  lyric: mid => fetch('/api/lyric?mid=' + mid).then(r => r.json()),
+  url: mid => fetch('/api/url?mid=' + mid).then(r => r.json()),
+  song: mid => fetch('/api/song?mid=' + mid).then(r => r.json()),
+  plSearch: q => fetch('/api/playlist/search?q=' + encodeURIComponent(q)).then(r => r.json()),
+  plRecommend: () => fetch('/api/playlist/recommend').then(r => r.json()),
+  plDetail: id => fetch('/api/playlist/detail?id=' + id).then(r => r.json()),
+  alSearch: q => fetch('/api/album/search?q=' + encodeURIComponent(q)).then(r => r.json()),
+  alDetail: id => fetch('/api/album/detail?id=' + id).then(r => r.json()),
+};
+
+let currentList = [];
+let currentTab = 'song';
+let timeouts = [];
+
+function showStatus(msg) {
+  document.getElementById('status').innerHTML = msg;
+  document.getElementById('status').style.display = '';
+}
+function hideStatus() { document.getElementById('status').style.display = 'none'; }
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(t._tm); t._tm = setTimeout(() => t.style.display = 'none', 2500);
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.tab[data-tab="${tab}"]`).classList.add('active');
+  document.getElementById('lyric-panel').classList.add('hidden');
+  if (tab === 'song') {
+    document.getElementById('list-title').textContent = '🔍 搜索歌曲结果';
+    const kw = document.getElementById('search-input').value;
+    if (kw) doSearch(); else { showStatus('输入关键词搜索歌曲'); document.getElementById('songs-view').style.display = 'none'; document.getElementById('grid-view').style.display = 'none'; }
+  } else if (tab === 'playlist') { loadRecommend(); }
+  else if (tab === 'album') {
+    document.getElementById('list-title').textContent = '🔍 搜索专辑';
+    const kw = document.getElementById('search-input').value;
+    if (kw) searchAlbum(kw);
+    else { showStatus('输入关键词搜索专辑'); }
+  }
+}
+
+async function doSearch() {
+  const kw = document.getElementById('search-input').value.trim();
+  if (!kw) { toast('请输入关键词'); return; }
+  if (currentTab === 'playlist') { searchPlaylist(kw); return; }
+  if (currentTab === 'album') { searchAlbum(kw); return; }
+  currentTab = 'song';
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  document.querySelector('.tab[data-tab="song"]').classList.add('active');
+  document.getElementById('list-title').textContent = `🔍 搜索歌曲: ${kw}`;
+  showStatus('搜索中...');
+  document.getElementById('grid-view').style.display = 'none';
+  try {
+    const r = await api.search(kw);
+    if (r.code !== 0) throw new Error(r.msg);
+    currentList = r.data || [];
+    renderSongTable();
+  } catch (e) { showStatus('搜索失败: ' + e.message); }
+}
+
+function renderSongTable() {
+  const el = document.getElementById('songs-view');
+  el.style.display = 'block';
+  hideStatus();
+  if (!currentList.length) { el.innerHTML = '<div class="empty">无结果</div>'; return; }
+  let h = '<table><thead><tr><th style="width:44px"></th><th>歌曲</th><th>歌手</th><th>专辑</th><th>时长</th><th>操作</th></tr></thead><tbody>';
+  currentList.forEach((s, i) => {
+    const cover = s.cover ? `<img class="cover-thumb" src="${s.cover}" onerror="this.style.display='none'">` : '<div class="cover-thumb" style="background:#eee"></div>';
+    const dur = s.duration ? mmss(s.duration) : '-';
+    const vip = s.is_vip ? '<span class="badge">VIP</span>' : '';
+    h += `<tr data-i="${i}" ondblclick="playSong(${i})" onclick="selectRow(${i})">
+      <td>${cover}</td>
+      <td class="song-name"><span class="name">${esc(s.name)}</span> ${vip}</td>
+      <td class="artist">${esc(s.artist)}</td>
+      <td class="album-name">${esc(s.album)}</td>
+      <td>${dur}</td>
+      <td><span class="play-btn" onclick="playSong(${i})">▶ 播放</span></td>
+    </tr>`;
+  });
+  h += '</tbody></table>';
+  el.innerHTML = h;
+}
+
+function selectRow(i) {
+  document.querySelectorAll('#songs-view tbody tr').forEach(tr => tr.classList.remove('playing'));
+  document.querySelector(`#songs-view tbody tr[data-i="${i}"]`)?.classList.add('playing');
+}
+
+async function playSong(i) {
+  const s = currentList[i];
+  if (!s) return;
+  selectRow(i);
+  // 封面
+  document.getElementById('p-cover').src = s.cover || '';
+  document.getElementById('p-name').textContent = s.name;
+  document.getElementById('p-artist').textContent = s.artist;
+  toast('获取播放地址中...');
+  try {
+    const r = await api.url(s.id);
+    if (r.code !== 0) throw new Error(r.msg);
+    const audio = document.getElementById('audio');
+    audio.src = r.data.url;
+    audio.play().catch(() => toast('播放失败，可能需要VIP或登录'));
+    // 加载歌词
+    loadLyric(s.id);
+  } catch (e) { toast('获取地址失败: ' + e.message); }
+}
+
+async function loadLyric(mid) {
+  const content = document.getElementById('lyric-content');
+  content.innerHTML = '';
+  try {
+    const r = await api.lyric(mid);
+    if (r.code !== 0) return;
+    renderLyric(r.data);
+  } catch (e) { /* 忽略 */ }
+}
+
+function renderLyric(lrc) {
+  const content = document.getElementById('lyric-content');
+  const lines = [];
+  const audio = document.getElementById('audio');
+  // 解析 [mm:ss.xx] 行
+  lrc.split('\n').forEach(line => {
+    const m = line.match(/\[(\d{1,2}):(\d{2})[.:](\d{1,2})\](.*)/);
+    if (m) {
+      const time = (+m[1]) * 60 + (+m[2]) + (+m[3]) / 100;
+      lines.push({ t: time, text: m[4] });
+    }
+  });
+  lines.sort((a, b) => a.t - b.t);
+  content.innerHTML = lines.map((l, i) => `<div class="lyric-line" data-t="${l.t}" data-i="${i}">${esc(l.text)}</div>`).join('');
+  window._lyricLines = lines;
+  document.getElementById('lyric-panel').classList.remove('hidden');
+}
+
+function toggleLyricPanel() {
+  document.getElementById('lyric-panel').classList.toggle('hidden');
+}
+
+// 播放时高亮歌词
+document.getElementById('audio').addEventListener('timeupdate', () => {
+  if (!window._lyricLines || !window._lyricLines.length) return;
+  const lines = document.querySelectorAll('.lyric-line');
+  const cur = document.getElementById('audio').currentTime;
+  let active = 0;
+  for (let i = 0; i < window._lyricLines.length; i++) {
+    if (cur >= window._lyricLines[i].t) active = i;
+  }
+  lines.forEach(l => l.classList.remove('active'));
+  lines[active]?.classList.add('active');
+  const el = lines[active];
+  if (el && el.scrollIntoView) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+});
+
+/* ===== 歌单 ===== */
+async function loadRecommend() {
+  currentTab = 'playlist';
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  document.querySelector('.tab[data-tab="playlist"]').classList.add('active');
+  document.getElementById('list-title').textContent = '🔥 推荐歌单';
+  showStatus('加载中...');
+  document.getElementById('songs-view').style.display = 'none';
+  try {
+    const r = await api.plRecommend();
+    if (r.code !== 0) throw new Error(r.msg);
+    currentList = r.data || [];
+    renderPlaylistGrid(currentList, 'playlist');
+  } catch (e) { showStatus('加载失败: ' + e.message); }
+}
+
+async function searchPlaylist(kw) {
+  currentTab = 'playlist';
+  document.getElementById('list-title').textContent = `🎵 歌单搜索: ${kw}`;
+  showStatus('搜索中...');
+  try {
+    const r = await api.plSearch(kw);
+    if (r.code !== 0) throw new Error(r.msg);
+    currentList = r.data || [];
+    renderPlaylistGrid(currentList, 'playlist');
+  } catch (e) { showStatus('搜索失败: ' + e.message); }
+}
+
+async function searchAlbum(kw) {
+  currentTab = 'album';
+  document.getElementById('list-title').textContent = `💿 专辑搜索: ${kw}`;
+  showStatus('搜索中...');
+  try {
+    const r = await api.alSearch(kw);
+    if (r.code !== 0) throw new Error(r.msg);
+    currentList = r.data || [];
+    renderPlaylistGrid(currentList, 'album');
+  } catch (e) { showStatus('搜索失败: ' + e.message); }
+}
+
+function renderPlaylistGrid(list, type) {
+  const el = document.getElementById('grid-view');
+  el.style.display = 'block';
+  document.getElementById('songs-view').style.display = 'none';
+  hideStatus();
+  if (!list.length) { el.innerHTML = '<div class="empty">无结果</div>'; return; }
+  // 纯 ASCII 的 SVG 占位图（避免 btoa 对非 ASCII 字符抛异常）
+  const phSvg = function(hex) {
+    return 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect fill="' + (hex || '#e0e0e0') + '" width="200" height="200"/></svg>');
+  };
+  let h = '<div class="grid">';
+  list.forEach((p, i) => {
+    const cover = p.cover || phSvg('#e0e0e0');
+    h += `<div class="playlist-card" onclick="openCollection('${type}','${escAttr(p.id)}',${i})">
+      <img src="${cover}" onerror="this.src='${phSvg('#eeeeee')}'">
+      <div class="nm">${esc(p.name)}</div>
+      <div class="sub">${(p.track_count||0)} 首${p.creator ? ' · ' + esc(p.creator) : ''}</div>
+    </div>`;
+  });
+  h += '</div>';
+  el.innerHTML = h;
+}
+
+async function openCollection(type, id) {
+  showStatus('加载中...');
+  document.getElementById('grid-view').style.display = 'none';
+  try {
+    let meta, songs;
+    if (type === 'playlist') {
+      const r = await api.plDetail(id);
+      meta = r.data.meta; songs = r.data.songs;
+    } else {
+      const r = await api.alDetail(id);
+      meta = r.data.meta; songs = r.data.songs;
+    }
+    currentList = songs || [];
+    document.getElementById('list-title').textContent = `🎵 ${meta.name} (${meta.creator||''})`;
+    renderSongTable();
+  } catch (e) { showStatus('加载失败: ' + e.message); }
+}
+
+/* ===== 登录 ===== */
+let loginTimer = null, loginKey = '', loginType = 'qq';
+function openLogin() {
+  document.getElementById('login-mask').classList.add('show');
+  document.getElementById('login-qr').style.display = 'none';
+  document.getElementById('login-status').textContent = '选择登录方式';
+  document.getElementById('login-close-btn').style.display = 'none';
+}
+function closeLogin() {
+  document.getElementById('login-mask').classList.remove('show');
+  clearInterval(loginTimer); loginTimer = null;
+}
+async function startLogin(type) {
+  loginType = type;
+  clearInterval(loginTimer); loginTimer = null;
+  const st = document.getElementById('login-status');
+  st.textContent = '获取二维码中...';
+  try {
+    const r = await fetch(`/api/login/qr?type=${type}`).then(res => res.json());
+    if (r.code !== 0) throw new Error(r.msg);
+    const data = r.data;
+    loginKey = data.key;
+    const img = document.getElementById('login-qr');
+    img.src = data.image_url;
+    img.style.display = 'block';
+    st.textContent = '请用手机扫码登录';
+    loginTimer = setInterval(pollLogin, 2000);
+  } catch (e) { st.textContent = '获取二维码失败: ' + e.message; }
+}
+async function pollLogin() {
+  try {
+    const r = await fetch(`/api/login/check?type=${loginType}&key=${encodeURIComponent(loginKey)}`).then(res => res.json());
+    if (r.code !== 0) return;
+    const d = r.data;
+    const st = document.getElementById('login-status');
+    st.textContent = d.message || d.status;
+    if (d.status === 'success') {
+      clearInterval(loginTimer); loginTimer = null;
+      st.textContent = '✅ 登录成功，Cookie 已保存！';
+      document.getElementById('login-close-btn').style.display = 'inline-block';
+      toast('登录成功');
+      setTimeout(closeLogin, 1500);
+    } else if (d.status === 'expired') {
+      clearInterval(loginTimer); loginTimer = null;
+      st.textContent = '二维码已过期，请重新获取';
+    }
+  } catch (e) { /* 忽略轮询错误 */ }
+}
+
+/* ===== utils ===== */
+function mmss(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function esc(s) { return (s == null ? '' : String(s)).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function escAttr(s) { return esc(s).replace(/"/g, '&quot;'); }
+
+// 初始加载推荐
+loadRecommend();
+</script>
+</body>
+</html>

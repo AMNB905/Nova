@@ -1,0 +1,15 @@
+{
+  "latest": {
+    "code": 134,
+    "name": "0.7.21",
+    "url": "https://github.com/AMNB905/AM-music/releases/download/v0.7.21/AMMusic-0.7.21.apk",
+    "notes": "新增汽水推荐流（刷音乐）：汽水源发现区入口，全屏竖滑刷新歌，封面模糊背景+旋转唱片，翻页切歌、收藏、歌词，快刷完自动续载、可换一批。同签名覆盖安装，数据不丢。",
+    "asset": "AMMusic-0.7.21.apk",
+    "size": 2903653
+  },
+  "force": {
+    "belowCode": 29,
+    "message": "当前版本已停止支持（安全升级），请更新到最新版后继续使用。"
+  },
+  "updatedAt": "2026-12-01T22:30:00+08:00"
+}

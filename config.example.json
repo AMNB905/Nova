@@ -1,0 +1,79 @@
+{
+  "addr": "0.0.0.0:8300",
+  "urlPrefixes": ["/Music"],
+  "dataDir": "data",
+  "mysqlDsn": "mysql:ammusic:CHANGE_ME@tcp(127.0.0.1:3306)/ammusic?parseTime=true&loc=UTC&charset=utf8mb4",
+  "mysqlMaxOpenConns": 8,
+  "mysqlMaxIdleConns": 2,
+  "redisAddr": "127.0.0.1:6379",
+  "redisPassword": "",
+  "redisDb": 0,
+  "redisPoolSize": 8,
+  "memoryLimitMb": 768,
+  "maxConcurrentRequests": 32,
+  "maxConcurrentUploads": 2,
+  "security": {
+    "appId": "am",
+    "keyring": {
+      "k1": "CHANGE_ME_64_HEX_SECRET"
+    },
+    "ticketTtl": 604800,
+    "signSkew": 300,
+    "nonceTtl": 600,
+    "rateWindow": 10,
+    "ratePerDevice": 60,
+    "ratePerIp": 150,
+    "ratePerWeb": 30,
+    "webTicketTtl": 43200,
+    "rateStrikes": 5,
+    "banSeconds": 900,
+    "enforce": true,
+    "legacyGraceUntil": 0,
+    "legacyRatePerIp": 30,
+    "actKeyDaily": 600,
+    "actIpDaily": 8,
+    "actFpDaily": 3,
+    "adminToken": ""
+  },
+  "upstream": {
+    "maxIdlePerHost": 8,
+    "maxConnsPerHost": 16,
+    "maxResponseBytes": 16777216
+  },
+  "qishui": {
+    "signerUrl": "http://127.0.0.1:8899",
+    "signerToken": "CHANGE_ME",
+    "deviceId": "CHANGE_ME",
+    "streamToken": "CHANGE_ME",
+    "cacheDir": "data/qishui/cache"
+  },
+  "bodian": {
+    "credentialsFile": "data/bodian/credentials.json",
+    "adminTokenFile": "data/bodian/admin_token.txt",
+    "upstreamBase": "https://bd-api.kuwo.cn/api/"
+  },
+  "qqCookie": "",
+  "wyCookie": "",
+  "sy": {
+    "qqCookie": "",
+    "wyCookie": ""
+  },
+  "accounts": {
+    "apiBaseUrl": "",
+    "announcementRefreshMinutes": 10,
+    "cloudLibrary": true,
+    "downloads": true,
+    "legacyDir": ""
+  },
+  "system": {
+    "adminPassword": "CHANGE_ME"
+  },
+  "xk": {
+    "dataDir": "data/xk",
+    "refreshKey": "CHANGE_ME"
+  },
+  "ffmpegPath": "ffmpeg",
+  "uploadToken": "CHANGE_ME",
+  "uploadDir": "data/uploads",
+  "adminToken": "CHANGE_ME"
+}
