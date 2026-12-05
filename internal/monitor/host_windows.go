@@ -14,6 +14,7 @@ var (
 	globalMemoryStatusExProc = kernel32Host.NewProc("GlobalMemoryStatusEx")
 	getCurrentProcessProc    = kernel32Host.NewProc("GetCurrentProcess")
 	getProcessMemoryInfoProc = psapiHost.NewProc("GetProcessMemoryInfo")
+	getProcessTimesProc      = kernel32Host.NewProc("GetProcessTimes")
 )
 
 type winFiletime struct {
@@ -71,4 +72,19 @@ func readHostSample() hostSample {
 		sample.available = true
 	}
 	return sample
+}
+
+// processCPUSeconds 返回本进程累计占用的用户态+内核态 CPU 秒数。
+// runtime/metrics 的 /cpu/classes/total:cpu-seconds 在部分 Windows 版本上恒为 0，
+// 会导致面板 CPU 曲线失真，这里直接用 GetProcessTimes 读取。
+func processCPUSeconds() (float64, bool) {
+	process, _, _ := getCurrentProcessProc.Call()
+	var creation, exit, kernel, user winFiletime
+	if ok, _, _ := getProcessTimesProc.Call(process,
+		uintptr(unsafe.Pointer(&creation)), uintptr(unsafe.Pointer(&exit)),
+		uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user))); ok == 0 {
+		return 0, false
+	}
+	// FILETIME 以 100 纳秒为单位。
+	return float64(kernel.value()+user.value()) / 1e7, true
 }

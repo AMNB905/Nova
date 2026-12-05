@@ -3,7 +3,6 @@ package monitor
 import (
 	"math"
 	"runtime"
-	rmetrics "runtime/metrics"
 	"sort"
 	"strings"
 	"sync"
@@ -18,7 +17,7 @@ const (
 	recentWindow     = 5 * time.Minute
 	rateWindow       = time.Minute
 	rateBuckets      = 60
-	cpuMetricName    = "/cpu/classes/total:cpu-seconds"
+	cpuMinInterval   = 2 * time.Second
 )
 
 type requestSample struct {
@@ -55,6 +54,7 @@ type Monitor struct {
 	cpuMu      sync.Mutex
 	cpuAt      time.Time
 	cpuSeconds float64
+	cpuLast    *float64
 	hostMu     sync.Mutex
 	hostAt     time.Time
 	hostIdle   uint64
@@ -375,15 +375,17 @@ func lastGCPauseMS(memory *runtime.MemStats) float64 {
 }
 
 func (m *Monitor) cpuPercent(now time.Time) *float64 {
-	sample := []rmetrics.Sample{{Name: cpuMetricName}}
-	rmetrics.Read(sample)
-	if sample[0].Value.Kind() != rmetrics.KindFloat64 {
+	seconds, ok := processCPUSeconds()
+	if !ok {
 		return nil
 	}
-	seconds := sample[0].Value.Float64()
 	m.cpuMu.Lock()
 	defer m.cpuMu.Unlock()
 	previousAt, previousSeconds := m.cpuAt, m.cpuSeconds
+	if !previousAt.IsZero() && now.Sub(previousAt) < cpuMinInterval {
+		// 同一时刻的重复采样会让 ΔCPU/Δt 失真（出现 0% 与 100% 抖动），直接复用上次结果。
+		return m.cpuLast
+	}
 	m.cpuAt, m.cpuSeconds = now, seconds
 	if previousAt.IsZero() || seconds < previousSeconds || !now.After(previousAt) {
 		return nil
@@ -403,6 +405,7 @@ func (m *Monitor) cpuPercent(now time.Time) *float64 {
 	if percent > 100 {
 		percent = 100
 	}
+	m.cpuLast = &percent
 	return &percent
 }
 

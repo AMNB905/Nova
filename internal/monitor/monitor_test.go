@@ -59,3 +59,17 @@ func TestSnapshotKeepsOnlyBoundedRecentSamples(t *testing.T) {
 		t.Fatalf("route data leaked dynamic path: %#v", snapshot.Routes)
 	}
 }
+
+func TestCPUPercentIgnoresBackToBackSamples(t *testing.T) {
+	m := New()
+	now := time.Now()
+	m.cpuPercent(now)
+	first := m.cpuPercent(now.Add(10 * time.Second))
+	second := m.cpuPercent(now.Add(10*time.Second + 120*time.Millisecond))
+	if first == nil {
+		t.Fatalf("first windowed sample returned nil")
+	}
+	if second == nil || *second != *first {
+		t.Fatalf("back-to-back sample = %v; want cached %v", second, first)
+	}
+}
