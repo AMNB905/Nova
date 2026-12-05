@@ -71,7 +71,17 @@ func TestPerformancePageRedirectsToUnifiedAdminWithoutDatabase(t *testing.T) {
 	}
 	admin := httptest.NewRecorder()
 	mux.ServeHTTP(admin, httptest.NewRequest(http.MethodGet, "/System/admin.php", nil))
-	if admin.Code != http.StatusOK || !strings.Contains(admin.Body.String(), "服务性能") || !strings.Contains(admin.Body.String(), `id="performance"`) {
-		t.Fatalf("unified admin page status=%d body starts %q", admin.Code, admin.Body.String()[:min(80, admin.Body.Len())])
+	body := admin.Body.String()
+	if admin.Code != http.StatusOK || !strings.Contains(body, "服务性能") || !strings.Contains(body, `id="performance"`) {
+		t.Fatalf("unified admin page status=%d body starts %q", admin.Code, body[:min(80, admin.Body.Len())])
+	}
+	// 未闭合的 <style> 会把 <body> 之后的内容全部吞进样式表，页面白屏。
+	for _, tag := range []string{"<style>", "</style>", "</head>", "<body>", "</body>"} {
+		if !strings.Contains(body, tag) {
+			t.Fatalf("admin page missing %q (unclosed style/script would blank the page)", tag)
+		}
+	}
+	if strings.Index(body, "</style>") > strings.Index(body, "<body>") {
+		t.Fatalf("admin page has <body> before </style>")
 	}
 }
