@@ -487,9 +487,9 @@ func mergeLibraries(cloud, local *Library) *Library {
 		curCreated := normalizeTime(str(p.raw, "createdAt"))
 		keepCreated := normalizeTime(str(keep.raw, "createdAt"))
 		curNewer := curUpdated > keepUpdated || (curUpdated == keepUpdated && curCreated > keepCreated)
-		loser := keepIdx
+		loser := i
 		if curNewer {
-			loser = i
+			loser = keepIdx
 			byName[n] = i
 		}
 		loserID := playlists[loser].id()
@@ -562,9 +562,8 @@ func (h *handler) loadLibrary(ctx context.Context, q dbq, uid string) (*Library,
 	var updatedAt string
 	err := q.QueryRowContext(ctx, "SELECT revision, updated_at FROM library_meta WHERE uid = ?", uid).Scan(&revision, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return defaultLibrary(), nil
-	}
-	if err != nil {
+		revision, updatedAt = 0, ""
+	} else if err != nil {
 		return nil, err
 	}
 	lib := defaultLibrary()
@@ -587,9 +586,11 @@ func (h *handler) loadLibrary(ctx context.Context, q dbq, uid string) (*Library,
 			return nil, err
 		}
 		var sm map[string]any
-		if json.Unmarshal(raw, &sm) == nil {
-			songsByPlaylist[plID] = append(songsByPlaylist[plID], Song(sm))
+		if err := json.Unmarshal(raw, &sm); err != nil || sm == nil {
+			rows.Close()
+			return nil, errors.New("invalid stored playlist song object")
 		}
+		songsByPlaylist[plID] = append(songsByPlaylist[plID], Song(sm))
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -597,24 +598,25 @@ func (h *handler) loadLibrary(ctx context.Context, q dbq, uid string) (*Library,
 	}
 	rows.Close()
 
-	prows, err := q.QueryContext(ctx, "SELECT id, meta FROM playlists WHERE uid = ? ORDER BY position, id", uid)
+	prows, err := q.QueryContext(ctx, "SELECT id, meta, is_public FROM playlists WHERE uid = ? ORDER BY position, id", uid)
 	if err != nil {
 		return nil, err
 	}
 	for prows.Next() {
 		var id string
 		var raw []byte
-		if err := prows.Scan(&id, &raw); err != nil {
+		var public int
+		if err := prows.Scan(&id, &raw, &public); err != nil {
 			prows.Close()
 			return nil, err
 		}
 		var meta map[string]any
-		if json.Unmarshal(raw, &meta) != nil {
-			meta = map[string]any{}
+		if err := json.Unmarshal(raw, &meta); err != nil || meta == nil {
+			prows.Close()
+			return nil, errors.New("invalid stored playlist metadata object")
 		}
-		if _, ok := meta["id"]; !ok {
-			meta["id"] = id
-		}
+		meta["id"] = id
+		meta["public"] = public != 0
 		lib.playlists = append(lib.playlists, newPlaylist(meta, songsByPlaylist[id]))
 	}
 	if err := prows.Err(); err != nil {
@@ -634,9 +636,11 @@ func (h *handler) loadLibrary(ctx context.Context, q dbq, uid string) (*Library,
 			return nil, err
 		}
 		var sm map[string]any
-		if json.Unmarshal(raw, &sm) == nil {
-			lib.favorites = append(lib.favorites, Song(sm))
+		if err := json.Unmarshal(raw, &sm); err != nil || sm == nil {
+			frows.Close()
+			return nil, errors.New("invalid stored favorite object")
 		}
+		lib.favorites = append(lib.favorites, Song(sm))
 	}
 	if err := frows.Err(); err != nil {
 		frows.Close()

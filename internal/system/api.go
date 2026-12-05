@@ -13,6 +13,17 @@ import (
 	"ammusic/internal/httpx"
 )
 
+// isDatabaseIndependentAction avoids delaying local configuration and runtime
+// observability endpoints on MySQL schema initialization.
+func isDatabaseIndependentAction(action string) bool {
+	switch action {
+	case "login", "cookie_list", "cookie_get", "cookie_save", "cookie_reset", "cookie_verify", "performance", "xk_status", "xk_step":
+		return true
+	default:
+		return false
+	}
+}
+
 // apiHandler mirrors System/api.php: every response is JSON, HTTP status only
 // changes for authentication (401) and unknown actions (400).
 func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
@@ -24,7 +35,7 @@ func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
 	if action == "" {
 		action = strings.TrimSpace(r.FormValue("action"))
 	}
-	if action != "performance" && s.d != nil && s.d.DB != nil {
+	if !isDatabaseIndependentAction(action) && s.d != nil && s.d.DB != nil {
 		// Tables may appear after boot (DB restored, Accounts schema created
 		// later); retry at most every 10s.
 		_ = s.ensure(r.Context())
@@ -114,6 +125,11 @@ func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.actionCookieSave(w, r)
+	case "cookie_reset":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		s.actionCookieReset(w, r)
 	case "cookie_verify":
 		if !s.requireAdmin(w, r) {
 			return
@@ -188,6 +204,14 @@ func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.actionMigrate(w, r)
+	case "admin_user_migrate_json_preview":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		if s.dbUnavailable(w) {
+			return
+		}
+		s.actionMigrateJSONPreview(w, r)
 	case "admin_user_migrate_json":
 		if !s.requireAdmin(w, r) {
 			return
@@ -196,6 +220,14 @@ func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.actionMigrateJSON(w, r)
+	case "admin_user_export":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		if s.dbUnavailable(w) {
+			return
+		}
+		s.actionAdminExport(w, r)
 	case "admin_migrate_log":
 		if !s.requireAdmin(w, r) {
 			return

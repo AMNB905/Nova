@@ -7,15 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"ammusic/internal/cookie"
 	"ammusic/internal/httpx"
 )
 
@@ -672,18 +669,7 @@ func (s *server) handleLoginCheck(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, 500, err.Error())
 		return
 	}
-	if jstr(result.get("status")) == "success" {
-		cookieStr := jstr(result.get("cookie"))
-		saved := false
-		if s.d.Cookies != nil {
-			_, saved = s.d.Cookies.Save(ctx, cookie.QQ, cookieStr)
-		}
-		if !saved {
-			dir := filepath.Join(s.d.Cfg.DataDir, "qq")
-			if err := os.MkdirAll(dir, 0o775); err == nil {
-				_ = os.WriteFile(filepath.Join(dir, "cookies.txt"), []byte(cookieStr), 0o644)
-			}
-		}
-	}
+	// Personal QR login returns its credential to the caller. Promoting it to
+	// a process-wide credential is an explicit administrator operation.
 	httpx.OK0(w, result)
 }

@@ -111,6 +111,10 @@ func (h *handler) handleHistoryRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if err := lockMigrationAccounts(ctx, tx, u.uid); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
 	now := unixNow()
 	var addSec, addPlays int64
 	var haveTotals int

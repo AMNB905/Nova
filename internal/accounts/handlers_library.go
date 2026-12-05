@@ -124,6 +124,10 @@ func (h *handler) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if err := lockMigrationAccounts(ctx, tx, u.uid); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
 	if err := lockLibrary(ctx, tx, u.uid); err != nil {
 		h.failInternal(w, r, err)
 		return

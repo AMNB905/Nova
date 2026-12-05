@@ -10,25 +10,15 @@ import (
 //go:embed web/admin.html
 var defaultAdminHTML []byte
 
-//go:embed web/performance.html
-var defaultPerformanceHTML []byte
-
+// performancePage keeps the old URL as a compatibility shortcut to the unified
+// admin page. The dashboard now shares the admin login and token in memory.
 func (s *srv) performancePage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Robots-Tag", "noindex, nofollow")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("X-Frame-Options", "DENY")
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write(defaultPerformanceHTML)
+	http.Redirect(w, r, "admin.php#performance", http.StatusFound)
 }
 
 // adminPage serves /System/admin.php. A deployment-provided page at

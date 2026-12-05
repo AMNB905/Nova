@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,12 +20,12 @@ import (
 // ImportLegacy copies the PHP JSON-file stores (Accounts/data/*.php) into the
 // MySQL tables created by EnsureSchema. It is a no-op unless the users table is
 // empty, and it serialises concurrent instances through a MySQL named lock.
-func ImportLegacy(ctx context.Context, db *sql.DB, dir string) error {
+func ImportLegacy(ctx context.Context, db *sql.DB, dir string) (retErr error) {
 	if db == nil || strings.TrimSpace(dir) == "" {
 		return nil
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return nil
+		return fmt.Errorf("legacy import directory is unavailable: %s", dir)
 	}
 	var users int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&users); err != nil {
@@ -33,20 +35,42 @@ func ImportLegacy(ctx context.Context, db *sql.DB, dir string) error {
 		return nil
 	}
 
+	// MySQL named locks belong to a physical connection, not the SQL pool.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 	var got sql.NullInt64
-	if err := db.QueryRowContext(ctx, "SELECT GET_LOCK('ammusic_legacy_import', 30)").Scan(&got); err != nil || got.Int64 != 1 {
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK('ammusic_legacy_import', 30)").Scan(&got); err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		return fmt.Errorf("legacy import lock: %w", err)
+	}
+	if !got.Valid || got.Int64 != 1 {
 		return errors.New("legacy import: could not acquire lock")
 	}
-	defer func() { _, _ = db.ExecContext(context.Background(), "SELECT RELEASE_LOCK('ammusic_legacy_import')") }()
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var released sql.NullInt64
+		err := conn.QueryRowContext(releaseCtx, "SELECT RELEASE_LOCK('ammusic_legacy_import')").Scan(&released)
+		if err != nil || !released.Valid || released.Int64 != 1 {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			if err == nil {
+				err = errors.New("legacy import: lock release was not acknowledged")
+			}
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&users); err != nil {
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&users); err != nil {
 		return err
 	}
 	if users > 0 {
 		return nil
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -56,6 +80,9 @@ func ImportLegacy(ctx context.Context, db *sql.DB, dir string) error {
 	stats := map[string]int{}
 	if err := importUsers(ctx, tx, dir, stats); err != nil {
 		return fmt.Errorf("users: %w", err)
+	}
+	if stats["users"] == 0 {
+		return tx.Commit()
 	}
 	if err := importSessions(ctx, tx, dir, stats); err != nil {
 		return fmt.Errorf("sessions: %w", err)
@@ -93,40 +120,73 @@ func ImportLegacy(ctx context.Context, db *sql.DB, dir string) error {
 }
 
 // readLegacyJSON reads a guard-prefixed store ("<?php exit; ?>\n{...}").
-func readLegacyJSON(path string) (map[string]any, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
+func readLegacyJSON(path string) (map[string]any, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	text := string(raw)
-	if i := strings.IndexByte(text, '{'); i > 0 {
-		text = text[i:]
+	if err != nil {
+		return nil, fmt.Errorf("read legacy store %s: %w", filepath.Base(path), err)
+	}
+	defer f.Close()
+	const maxLegacyStoreBytes = 32 << 20
+	raw, err := io.ReadAll(io.LimitReader(f, maxLegacyStoreBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxLegacyStoreBytes {
+		return nil, fmt.Errorf("legacy store %s exceeds 32 MiB", filepath.Base(path))
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
+	if strings.HasPrefix(text, "<?php") {
+		end := strings.Index(text, "?>")
+		if end < 0 {
+			return nil, fmt.Errorf("legacy store %s has an invalid guard", filepath.Base(path))
+		}
+		text = strings.TrimSpace(text[end+2:])
+	}
+	if text == "[]" && filepath.Base(path) != "users.php" {
+		return map[string]any{}, nil
 	}
 	var out map[string]any
-	if json.Unmarshal([]byte(text), &out) != nil {
-		return nil, false
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	if err = decoder.Decode(&out); err != nil || out == nil {
+		return nil, fmt.Errorf("legacy store %s is not a JSON object", filepath.Base(path))
 	}
-	return out, true
+	var trailing any
+	if err = decoder.Decode(&trailing); err != io.EOF {
+		return nil, fmt.Errorf("legacy store %s contains trailing data", filepath.Base(path))
+	}
+	return out, nil
 }
-
 func importUsers(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "users.php"))
-	if !ok {
-		return nil
+	root, err := readLegacyJSON(filepath.Join(dir, "users.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
+		return errors.New("legacy users.php is missing")
 	}
 	items := asMap(root["items"])
+	if a, ok := root["items"].([]any); ok && len(a) == 0 {
+		items = map[string]any{}
+	}
+	if items == nil {
+		return errors.New("legacy users.items must be an object")
+	}
 	for uid, v := range items {
 		u := asMap(v)
-		if u == nil || uid == "" {
-			continue
+		if u == nil || uid == "" || runeLen(uid) > 64 {
+			return errors.New("legacy user UID or record is invalid")
 		}
-		username := truncRunes(str(u, "username"), 32)
-		if username == "" {
-			continue
+		username := str(u, "username")
+		if username == "" || runeLen(username) > 32 {
+			return errors.New("legacy username is empty or too long")
 		}
 		hash := str(u, "passwordHash")
 		if hash == "" {
-			continue
+			return errors.New("legacy user has no password hash")
 		}
 		created := parseLegacyTime(str(u, "createdAt"))
 		if created == nil {
@@ -145,8 +205,8 @@ func importUsers(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 			sum := sha256.Sum256([]byte(uid))
 			listenID = strings.ToUpper(hex.EncodeToString(sum[:]))[:10]
 		}
-		_, err := tx.ExecContext(ctx,
-			`INSERT IGNORE INTO users (uid, username, nickname, avatar, bio, profile_theme, status_emoji,
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO users (uid, username, nickname, avatar, bio, profile_theme, status_emoji,
 			 status_text, status_cover, status_song, status_lyric, banner, wallpaper, listen_id,
 			 last_active_at, password_hash, created_at, history_public, netease_uid, netease_nickname,
 			 netease_avatar, qq_uin, qq_nickname, qq_avatar, favorite_pinned_keys, favorite_custom_order,
@@ -174,8 +234,11 @@ func importUsers(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 }
 
 func importSessions(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "sessions.php"))
-	if !ok {
+	root, err := readLegacyJSON(filepath.Join(dir, "sessions.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
 		return nil
 	}
 	for token, v := range asMap(root["items"]) {
@@ -187,7 +250,7 @@ func importSessions(ctx context.Context, tx *sql.Tx, dir string, stats map[strin
 		if exp <= time.Now().Unix() {
 			continue
 		}
-		_, err := tx.ExecContext(ctx,
+		_, err = tx.ExecContext(ctx,
 			`INSERT IGNORE INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?,?,?,?)`,
 			strings.ToLower(token), truncRunes(str(rec, "userId"), 64),
 			time.Unix(exp, 0), time.Now())
@@ -202,16 +265,22 @@ func importSessions(ctx context.Context, tx *sql.Tx, dir string, stats map[strin
 func importLibraries(ctx context.Context, tx *sql.Tx, h *handler, dir string, stats map[string]int) error {
 	base := filepath.Join(dir, "libraries")
 	entries, err := os.ReadDir(base)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
 			continue
 		}
 		uid := strings.TrimSuffix(e.Name(), ".php")
-		doc, ok := readLegacyJSON(filepath.Join(base, e.Name()))
-		if !ok {
+		doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
+		if err != nil {
+			return err
+		}
+		if doc == nil {
 			continue
 		}
 		lib := libraryFromJSON(doc)
@@ -226,16 +295,22 @@ func importLibraries(ctx context.Context, tx *sql.Tx, h *handler, dir string, st
 func importHistory(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
 	base := filepath.Join(dir, "history")
 	entries, err := os.ReadDir(base)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
 			continue
 		}
 		uid := strings.TrimSuffix(e.Name(), ".php")
-		doc, ok := readLegacyJSON(filepath.Join(base, e.Name()))
-		if !ok {
+		doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
+		if err != nil {
+			return err
+		}
+		if doc == nil {
 			continue
 		}
 		var totalPlay, totalSec int64
@@ -257,7 +332,7 @@ func importHistory(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			play := int64(intVal(m["count"]))
 			sec := int64(intVal(m["listenSec"]))
 			lastAt := intVal(m["lastAt"])
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT INTO history (uid, source, song_id, name, artist, album, cover, duration, play_count, listen_sec, last_at, meta)
 				 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 				 ON DUPLICATE KEY UPDATE play_count = VALUES(play_count), listen_sec = VALUES(listen_sec),
@@ -272,7 +347,7 @@ func importHistory(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			totalSec += sec
 			stats["history"]++
 		}
-		if _, err := tx.ExecContext(ctx,
+		if _, err = tx.ExecContext(ctx,
 			`INSERT INTO history_totals (uid, listen_sec, play_count) VALUES (?,?,?)
 			 ON DUPLICATE KEY UPDATE listen_sec = VALUES(listen_sec), play_count = VALUES(play_count)`,
 			uid, totalSec, totalPlay); err != nil {
@@ -283,8 +358,11 @@ func importHistory(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 }
 
 func importLikes(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "likes.php"))
-	if !ok {
+	root, err := readLegacyJSON(filepath.Join(dir, "likes.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
 		return nil
 	}
 	now := time.Now()
@@ -294,7 +372,7 @@ func importLikes(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 			if uid == "" {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT IGNORE INTO likes (target_uid, liker_uid, created_at) VALUES (?,?,?)`,
 				target, uid, now); err != nil {
 				return err
@@ -306,8 +384,11 @@ func importLikes(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 }
 
 func importVisits(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "visits.php"))
-	if !ok {
+	root, err := readLegacyJSON(filepath.Join(dir, "visits.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
 		return nil
 	}
 	for uid, list := range asMap(root["items"]) {
@@ -324,7 +405,7 @@ func importVisits(ctx context.Context, tx *sql.Tx, dir string, stats map[string]
 			if when == nil {
 				when = time.Now()
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT INTO visits (uid, visitor_id, visitor_name, visitor_avatar, time, updated_at)
 				 VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE visitor_name = VALUES(visitor_name),
 				 visitor_avatar = VALUES(visitor_avatar), time = VALUES(time), updated_at = VALUES(updated_at)`,
@@ -339,8 +420,11 @@ func importVisits(ctx context.Context, tx *sql.Tx, dir string, stats map[string]
 }
 
 func importFriends(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "friends.php"))
-	if !ok {
+	root, err := readLegacyJSON(filepath.Join(dir, "friends.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
 		return nil
 	}
 	now := time.Now()
@@ -350,7 +434,7 @@ func importFriends(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			if fuid == "" {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT IGNORE INTO friendships (uid, friend_uid, created_at) VALUES (?,?,?)`,
 				uid, fuid, now); err != nil {
 				return err
@@ -368,7 +452,7 @@ func importFriends(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			if from == "" {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT IGNORE INTO friend_requests (to_uid, from_uid, from_username, from_nickname, from_avatar, ts)
 				 VALUES (?,?,?,?,?,?)`,
 				toUID, from, truncRunes(str(m, "fromUsername"), 32),
@@ -383,8 +467,11 @@ func importFriends(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 }
 
 func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "chats.php"))
-	if !ok {
+	root, err := readLegacyJSON(filepath.Join(dir, "chats.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
 		return nil
 	}
 	for owner, convs := range root {
@@ -393,7 +480,7 @@ func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 			if m == nil {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT IGNORE INTO conversations (owner_uid, conv_id, peer_uid, peer_username, peer_nickname,
 				 peer_avatar, last_text, last_ts, unread) VALUES (?,?,?,?,?,?,?,?,?)`,
 				owner, cid, truncRunes(str(m, "peerUid"), 64), truncRunes(str(m, "peerUsername"), 32),
@@ -407,16 +494,22 @@ func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 
 	base := filepath.Join(dir, "messages")
 	entries, err := os.ReadDir(base)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
 			continue
 		}
 		cid := strings.TrimSuffix(e.Name(), ".php")
-		doc, ok := readLegacyJSON(filepath.Join(base, e.Name()))
-		if !ok {
+		doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
+		if err != nil {
+			return err
+		}
+		if doc == nil {
 			continue
 		}
 		for _, item := range asSlice(doc["messages"]) {
@@ -425,7 +518,7 @@ func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 				continue
 			}
 			kind := defaultStr(str(m, "kind"), "text")
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT INTO messages (conv_id, from_uid, to_uid, from_name, from_avatar, text, ts, song, kind, media_url, duration)
 				 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 				cid, truncRunes(str(m, "fromUid"), 64), truncRunes(str(m, "toUid"), 64),
@@ -441,8 +534,11 @@ func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 }
 
 func importInvites(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, ok := readLegacyJSON(filepath.Join(dir, "invites.php"))
-	if !ok {
+	root, err := readLegacyJSON(filepath.Join(dir, "invites.php"))
+	if err != nil {
+		return err
+	}
+	if root == nil {
 		return nil
 	}
 	for toUID, list := range root {
@@ -455,7 +551,7 @@ func importInvites(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			if id == "" {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT IGNORE INTO room_invites (id, to_uid, from_uid, from_username, from_nickname,
 				 from_avatar, room_id, room_name, ts, status) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 				id, toUID, truncRunes(str(m, "fromUid"), 64), truncRunes(str(m, "fromUsername"), 32),
@@ -478,16 +574,22 @@ func importCookies(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 	for _, p := range pairs {
 		base := filepath.Join(dir, p.sub)
 		entries, err := os.ReadDir(base)
-		if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return err
 		}
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
 				continue
 			}
 			uid := strings.TrimSuffix(e.Name(), ".php")
-			doc, ok := readLegacyJSON(filepath.Join(base, e.Name()))
-			if !ok {
+			doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
+			if err != nil {
+				return err
+			}
+			if doc == nil {
 				continue
 			}
 			value := str(doc, "cookie")
@@ -498,7 +600,7 @@ func importCookies(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			if when == nil {
 				when = time.Now()
 			}
-			if _, err := tx.ExecContext(ctx,
+			if _, err = tx.ExecContext(ctx,
 				`INSERT INTO source_cookies (uid, provider, value, updated_at) VALUES (?,?,?,?)
 				 ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)`,
 				uid, p.provider, value, when); err != nil {

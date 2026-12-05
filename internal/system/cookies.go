@@ -1,7 +1,8 @@
 package system
 
 import (
-	"io"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,22 +10,24 @@ import (
 	"time"
 
 	"ammusic/internal/cookie"
+	"ammusic/internal/source/bd"
 )
 
-// cookieSource describes one managed music-source cookie, mirroring
-// System/CookieStore.php::cookieSources().
 type cookieSource struct {
 	key   string
 	name  string
 	desc  string
-	store string // cookie.Store key
+	store string
+	kind  string
 }
 
 func cookieSources() []cookieSource {
 	return []cookieSource{
-		{"qq", "QQ音乐", "QQ 音乐（uin / qm_keyst / qqmusic_key 等）", cookie.QQ},
-		{"wy", "网易云", "网易云（MUSIC_U；播放直链/音质探测/歌词/健康检查用）", cookie.WY},
-		{"wy_qr", "网易云(扫码)", "网易云扫码登录态（歌单/歌词/登录态接口优先使用）", cookie.WYQR},
+		{"qq", "QQ音乐", "全局服务 Cookie（音乐登录 key 与 uin/wxuin）", cookie.QQ, "cookie"},
+		{"wy", "网易云", "全局服务 Cookie（播放、搜索、音质、歌词及账号接口）", cookie.WY, "cookie"},
+		{"wy_qr", "网易云(扫码)", "全局扫码 Cookie（歌单接口优先使用；个人扫码不会自动覆盖）", cookie.WYQR, "cookie"},
+		{"qs", "汽水音乐", "全局 sessionid Cookie；清除覆盖后使用部署 Cookie 文件", cookie.QS, "cookie"},
+		{"bd", "波点音乐", "结构化 uid/token/devId 凭据；清除覆盖后使用部署凭据文件", cookie.BD, "credentials"},
 	}
 }
 
@@ -37,234 +40,258 @@ func findCookieSource(key string) (cookieSource, bool) {
 	return cookieSource{}, false
 }
 
-// cookieTxtPath is where the Go cookie.Store mirrors plain-text copies.
-func (s *srv) cookieTxtPath(storeName string) string {
-	return filepath.Join(dataDir(s.d), "cookies", storeName+".txt")
+func (s *srv) cookieTxtPath(name string) string {
+	return filepath.Join(dataDir(s.d), "cookies", name+".txt")
 }
 
-// cookieMask mirrors PHP cookieMask: per key=value pair, long values keep the
-// first 8 and last 4 characters.
-func cookieMask(value string) string {
+// Keep the historical helper but use the same safe policy everywhere.
+func cookieMask(value string) string { return cookie.MaskCookie(value) }
+
+type cookieItem struct {
+	Key        string            `json:"key"`
+	Name       string            `json:"name"`
+	Desc       string            `json:"desc"`
+	Kind       string            `json:"kind"`
+	Masked     string            `json:"masked"`
+	UpdatedAt  string            `json:"updatedAt"`
+	Managed    bool              `json:"managed"`
+	FileExists bool              `json:"fileExists"`
+	FileBytes  int64             `json:"fileBytes"`
+	Configured bool              `json:"configured"`
+	Source     string            `json:"source"`
+	Version    string            `json:"version"`
+	Persisted  bool              `json:"persisted"`
+	Validation cookie.Validation `json:"validation"`
+	Warnings   []string          `json:"warnings"`
+}
+
+func (s *srv) bodianPath() string {
+	if s.d != nil && s.d.Cfg != nil && strings.TrimSpace(s.d.Cfg.Bodian.CredentialsFile) != "" {
+		return s.d.Cfg.Bodian.CredentialsFile
+	}
+	return "data/bodian/credentials.json"
+}
+
+func (s *srv) sourceSnapshot(r *http.Request, src cookieSource) (cookie.Snapshot, error) {
+	if src.store == cookie.BD {
+		return bd.CredentialSnapshot(r.Context(), s.bodianPath())
+	}
+	if s.d == nil || s.d.Cookies == nil {
+		return cookie.Snapshot{}, cookie.ErrPersistence
+	}
+	return s.d.Cookies.Resolve(r.Context(), src.store)
+}
+
+func maskedSource(src cookieSource, value string) string {
+	if src.kind != "credentials" {
+		return cookie.MaskCookie(value)
+	}
 	if value == "" {
 		return "（空）"
 	}
-	pairs := make([]string, 0, 8)
-	for _, part := range strings.Split(value, ";") {
-		part = strings.TrimSpace(part)
-		eq := strings.IndexByte(part, '=')
-		if eq <= 0 {
-			continue
-		}
-		k := strings.TrimSpace(part[:eq])
-		v := strings.TrimSpace(part[eq+1:])
-		if len([]rune(v)) > 12 {
-			r := []rune(v)
-			v = string(r[:8]) + "******" + string(r[len(r)-4:])
-		}
-		pairs = append(pairs, k+"="+v)
+	var secret cookie.BodianSecret
+	if json.Unmarshal([]byte(value), &secret) != nil {
+		return "（格式无效）"
 	}
-	if len(pairs) == 0 {
-		return "（无法解析）"
+	masked := "uid=" + cookie.Mask(secret.UID) + "; token=" + cookie.Mask(secret.Token)
+	if secret.DevID != "" {
+		masked += "; devId=" + cookie.Mask(secret.DevID)
 	}
-	return strings.Join(pairs, "; ")
-}
-
-type cookieItem struct {
-	Key        string `json:"key"`
-	Name       string `json:"name"`
-	Desc       string `json:"desc"`
-	Masked     string `json:"masked"`
-	UpdatedAt  string `json:"updatedAt"`
-	Managed    bool   `json:"managed"`
-	FileExists bool   `json:"fileExists"`
-	FileBytes  int64  `json:"fileBytes"`
+	return masked
 }
 
 func (s *srv) cookieList(r *http.Request) []cookieItem {
-	ctx := r.Context()
-	store := s.d.Cookies
-	items := make([]cookieItem, 0, 3)
+	items := make([]cookieItem, 0, len(cookieSources()))
 	for _, src := range cookieSources() {
-		effective := ""
-		if store != nil {
-			effective = store.Get(ctx, src.store)
+		out, err := s.sourceSnapshot(r, src)
+		item := cookieItem{Key: src.key, Name: src.name, Desc: src.desc, Kind: src.kind,
+			Masked: maskedSource(src, out.Value), Configured: out.Value != "", Source: out.Source,
+			Version: out.Version, Managed: out.Managed, Persisted: out.Persisted,
+			Validation: cookie.Validate(src.store, out.Value), Warnings: append([]string{}, out.Warnings...)}
+		if out.UpdatedAt > 0 {
+			item.UpdatedAt = time.Unix(out.UpdatedAt, 0).UTC().Format(time.RFC3339)
 		}
-		item := cookieItem{
-			Key:    src.key,
-			Name:   src.name,
-			Desc:   src.desc,
-			Masked: cookieMask(effective),
+		if err != nil {
+			item.Warnings = append(item.Warnings, "凭据读取失败，请检查存储及部署配置")
 		}
-		if store != nil {
-			if _, updatedAt, ok := store.GetRaw(ctx, src.store); ok {
-				item.Managed = true
-				if updatedAt > 0 {
-					item.UpdatedAt = time.Unix(updatedAt, 0).In(shanghai).Format("2006-01-02 15:04:05")
-				}
-			}
+		// File metadata contains no file contents. New managed JSON is the
+		// authority; legacy txt is only an initial compatibility fallback.
+		path := filepath.Join(dataDir(s.d), "cookies", src.store+".json")
+		if src.store == cookie.BD {
+			path = filepath.Join(s.bodianPath()+".managed", cookie.BD+".json")
 		}
-		if st, err := os.Stat(s.cookieTxtPath(src.store)); err == nil {
-			item.FileExists = true
-			item.FileBytes = st.Size()
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			item.FileExists, item.FileBytes = true, st.Size()
+		} else if st, err := os.Stat(s.cookieTxtPath(src.store)); err == nil && !st.IsDir() {
+			item.FileExists, item.FileBytes = true, st.Size()
 		}
 		items = append(items, item)
 	}
 	return items
 }
 
+func cookieMethod(w http.ResponseWriter, r *http.Request, method string) bool {
+	if r.Method == method {
+		return true
+	}
+	w.Header().Set("Allow", method)
+	writeCode(w, http.StatusMethodNotAllowed, http.StatusMethodNotAllowed, "仅支持 "+method)
+	return false
+}
+
 func (s *srv) actionCookieList(w http.ResponseWriter, r *http.Request) {
+	if !cookieMethod(w, r, http.MethodGet) {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "items": s.cookieList(r)})
 }
 
 func (s *srv) actionCookieGet(w http.ResponseWriter, r *http.Request) {
+	if !cookieMethod(w, r, http.MethodGet) {
+		return
+	}
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
 	src, ok := findCookieSource(key)
 	if !ok {
-		writeCode(w, http.StatusNotFound, 404, "未知的 cookie 类型")
+		writeCode(w, http.StatusNotFound, 404, "未知的凭据类型")
 		return
 	}
-	value := ""
-	if s.d.Cookies != nil {
-		value = s.d.Cookies.Get(r.Context(), src.store)
+	out, err := s.sourceSnapshot(r, src)
+	if err != nil {
+		writeCode(w, http.StatusServiceUnavailable, 503, "凭据读取失败，请检查存储配置")
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "key": key, "cookie": value})
+	result := map[string]any{"code": 0, "key": key, "kind": src.kind, "meta": out}
+	if src.kind == "credentials" {
+		var value cookie.BodianSecret
+		if out.Value != "" {
+			_ = json.Unmarshal([]byte(out.Value), &value)
+		}
+		result["secret"] = value
+	} else {
+		result["cookie"], result["secret"] = out.Value, out.Value
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func rawSourceInput(src cookieSource, body map[string]any) (string, error) {
+	if src.kind == "credentials" {
+		value, ok := body["secret"].(map[string]any)
+		if !ok {
+			return "", cookie.ErrInvalid
+		}
+		raw, err := json.Marshal(value)
+		return string(raw), err
+	}
+	if value, ok := body["cookie"].(string); ok {
+		return value, nil
+	}
+	if value, ok := body["secret"].(string); ok {
+		return value, nil
+	}
+	if value, ok := body["secret"].(map[string]any); ok {
+		if raw, ok := value["cookie"].(string); ok {
+			return raw, nil
+		}
+	}
+	return "", cookie.ErrInvalid
 }
 
 func (s *srv) actionCookieSave(w http.ResponseWriter, r *http.Request) {
+	if !cookieMethod(w, r, http.MethodPost) {
+		return
+	}
 	body := jsonBody(r)
-	key := strings.TrimSpace(toStr(body["key"]))
-	raw := toStr(body["cookie"])
-	src, ok := findCookieSource(key)
+	src, ok := findCookieSource(strings.TrimSpace(toStr(body["key"])))
 	if !ok {
-		writeCode(w, http.StatusBadRequest, 400, "未知的 cookie 类型")
+		writeCode(w, http.StatusBadRequest, 400, "未知的凭据类型")
 		return
 	}
-	if strings.TrimSpace(raw) == "" {
-		writeCode(w, http.StatusBadRequest, 400, "cookie 内容为空")
+	raw, err := rawSourceInput(src, body)
+	if err != nil {
+		writeCode(w, http.StatusBadRequest, 400, "凭据结构无效")
 		return
 	}
-	if cookie.Normalize(raw) == "" {
-		writeCode(w, http.StatusBadRequest, 400, "未解析到有效的 k=v 片段")
+	var out cookie.Snapshot
+	if src.store == cookie.BD {
+		out, err = bd.SaveCredentials(r.Context(), s.bodianPath(), raw)
+	} else if s.d != nil && s.d.Cookies != nil {
+		out, err = s.d.Cookies.SaveDetailed(r.Context(), src.store, raw)
+	} else {
+		err = cookie.ErrPersistence
+	}
+	if err != nil {
+		if errors.Is(err, cookie.ErrInvalid) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "凭据格式或必要字段无效", "validation": cookie.Validate(src.store, raw)})
+		} else {
+			writeCode(w, http.StatusServiceUnavailable, 503, "凭据持久化失败，原覆盖值未替换；请检查存储权限和容量")
+		}
 		return
 	}
-	saved := false
-	if s.d.Cookies != nil {
-		_, saved = s.d.Cookies.Save(r.Context(), src.store, raw)
-	}
-	if !saved {
-		writeCode(w, http.StatusBadRequest, 400, "覆盖库写入失败（System/data/ 不可写）")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"code": 0, "message": "已保存并生效", "items": s.cookieList(r),
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "已保存并生效；上游登录有效性尚未验证", "meta": out, "items": s.cookieList(r)})
 }
 
-// actionCookieVerify reproduces the PHP health probe (public loopback to the
-// source service, 25s timeout, http fallback).
-func (s *srv) actionCookieVerify(w http.ResponseWriter, r *http.Request) {
+// actionCookieReset clears only the managed override. A durable tombstone
+// suppresses old KV/txt mirrors while configured deployment defaults may return.
+func (s *srv) actionCookieReset(w http.ResponseWriter, r *http.Request) {
+	if !cookieMethod(w, r, http.MethodPost) {
+		return
+	}
 	body := jsonBody(r)
-	key := strings.TrimSpace(toStr(body["key"]))
-	if _, ok := findCookieSource(key); !ok {
-		writeCode(w, http.StatusNotFound, 404, "未知的 cookie 类型")
+	src, ok := findCookieSource(strings.TrimSpace(toStr(body["key"])))
+	if !ok {
+		writeCode(w, http.StatusBadRequest, 400, "未知的凭据类型")
 		return
 	}
-	if key == "wy_qr" {
-		value := ""
-		if s.d.Cookies != nil {
-			value = s.d.Cookies.Get(r.Context(), cookie.WYQR)
-		}
-		hasU := false
-		if idx := strings.Index(value, "MUSIC_U="); idx >= 0 {
-			hasU = strings.TrimSpace(value[idx+len("MUSIC_U="):]) != ""
-		}
-		detail := "未检测到 MUSIC_U，扫码登录态可能已失效，建议重新扫码"
-		if hasU {
-			detail = "包含 MUSIC_U 登录态（完整校验可通过网易云歌单接口验证）"
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"code": 0, "data": map[string]any{"ok": hasU, "detail": detail},
-		})
+	var out cookie.Snapshot
+	var err error
+	if src.store == cookie.BD {
+		out, err = bd.ResetCredentials(r.Context(), s.bodianPath())
+	} else if s.d != nil && s.d.Cookies != nil {
+		out, err = s.d.Cookies.Reset(r.Context(), src.store)
+	} else {
+		err = cookie.ErrPersistence
+	}
+	if err != nil {
+		writeCode(w, http.StatusServiceUnavailable, 503, "清除覆盖失败，请检查存储或回退配置")
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "已清除管理覆盖并回退部署配置；回退值可能为空", "meta": out, "items": s.cookieList(r)})
+}
 
-	path := "/qq/api/health"
-	if key == "wy" {
-		path = "/wy/api/health"
-	}
-	root := s.publicBase(r)
-	host := r.Host
-	if host == "" || !trustedVerifyHost(host) {
-		host = "xiaorou.top"
-	}
-	cb := int64(time.Now().Unix())
-	ok, detail := s.probeHealth(r, "https://"+host+root+path, cb)
-	if detail == "" {
-		ok, detail = s.probeHealth(r, "http://"+host+root+path, cb)
-	}
-	if detail == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
-			"ok": false, "detail": "音源接口无响应（公网回环失败，可稍后重试或用前端直连健康检查）",
-		}})
+// Verification is deliberately offline. It does not issue a self-hop, query a
+// music platform, probe audio, or equate syntax with an authenticated session.
+func (s *srv) actionCookieVerify(w http.ResponseWriter, r *http.Request) {
+	if !cookieMethod(w, r, http.MethodPost) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"code": 0, "data": map[string]any{"ok": ok, "detail": detail},
-	})
-}
-
-// probeHealth returns (ok, detail); detail is empty when the endpoint was
-// unreachable or answered something unexpected.
-func (s *srv) probeHealth(r *http.Request, target string, cb int64) (bool, string) {
-	client := s.d.RawHTTP
-	if client == nil {
-		client = &http.Client{Timeout: 25 * time.Second}
+	body := jsonBody(r)
+	src, ok := findCookieSource(strings.TrimSpace(toStr(body["key"])))
+	if !ok {
+		writeCode(w, http.StatusNotFound, 404, "未知的凭据类型")
+		return
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target+"?cb="+int64ToString(cb), nil)
+	out, err := s.sourceSnapshot(r, src)
+	if _, provided := body["cookie"]; provided {
+		out.Value, err = rawSourceInput(src, body)
+		out.Source, out.Version = "input", ""
+	}
+	if _, provided := body["secret"]; provided {
+		out.Value, err = rawSourceInput(src, body)
+		out.Source, out.Version = "input", ""
+	}
 	if err != nil {
-		return false, ""
+		writeCode(w, http.StatusServiceUnavailable, 503, "凭据不可读取或输入结构无效")
+		return
 	}
-	req.Header.Set("User-Agent", "MusicAdminVerify/1.0")
-	resp, err := client.Do(req)
-	if err != nil {
-		return false, ""
+	validation := cookie.Validate(src.store, out.Value)
+	detail := "本地格式检查未通过；未访问上游，登录有效性未知"
+	if validation.FormatValid {
+		detail = "本地格式及必要字段通过；未访问上游，登录有效性未知"
 	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return false, ""
-	}
-	var doc struct {
-		Data struct {
-			OK     bool   `json:"ok"`
-			Detail string `json:"detail"`
-		} `json:"data"`
-	}
-	if unmarshalJSON(string(raw), &doc) != nil {
-		return false, ""
-	}
-	if doc.Data.Detail == "" {
-		doc.Data.Detail = "未知"
-	}
-	return doc.Data.OK, doc.Data.Detail
-}
-
-func trustedVerifyHost(host string) bool {
-	h := strings.ToLower(host)
-	if i := strings.IndexByte(h, ':'); i > 0 {
-		h = h[:i]
-	}
-	return h == "xiaorou.top" || strings.HasSuffix(h, ".xiaorou.top")
-}
-
-// publicBase returns the deployment prefix (e.g. "/Music") as seen by clients.
-func (s *srv) publicBase(r *http.Request) string {
-	path := r.URL.Path
-	if i := strings.Index(strings.ToLower(path), "/system/"); i >= 0 {
-		return path[:i]
-	}
-	if s.d != nil && s.d.Cfg != nil && len(s.d.Cfg.URLPrefixes) > 0 {
-		return strings.TrimRight(s.d.Cfg.URLPrefixes[0], "/")
-	}
-	return ""
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
+		"mode": validation.Mode, "network": false, "validity": "unknown", "formatValid": validation.FormatValid,
+		"missingFields": validation.MissingFields, "warnings": validation.Warnings, "detail": detail,
+		"source": out.Source, "version": out.Version, "checkedAt": time.Now().UTC().Format(time.RFC3339),
+	}})
 }

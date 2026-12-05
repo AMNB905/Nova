@@ -66,11 +66,11 @@
     "legacyDir": ""
   },
   "system": {
-    "adminPassword": "CHANGE_ME"
+    "adminPassword": ""
   },
   "xk": {
     "dataDir": "data/xk",
-    "refreshKey": "CHANGE_ME"
+    "refreshKey": ""
   },
   "ffmpegPath": "ffmpeg",
   "uploadToken": "CHANGE_ME",

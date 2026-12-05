@@ -272,13 +272,16 @@ func (s *srv) adminPassword() string {
 
 // sessionToken mirrors PHP: sha256(ADMIN_PASSWORD . date('Y-m-d')).
 func (s *srv) sessionToken() string {
+	if strings.TrimSpace(s.adminPassword()) == "" {
+		return ""
+	}
 	sum := sha256.Sum256([]byte(s.adminPassword() + time.Now().In(shanghai).Format("2006-01-02")))
 	return hex.EncodeToString(sum[:])
 }
 
 func (s *srv) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 	given := r.Header.Get("X-Token")
-	if given != "" && subtle.ConstantTimeCompare([]byte(given), []byte(s.sessionToken())) == 1 {
+	if strings.TrimSpace(s.adminPassword()) != "" && given != "" && subtle.ConstantTimeCompare([]byte(given), []byte(s.sessionToken())) == 1 {
 		return true
 	}
 	writeCode(w, http.StatusUnauthorized, 401, "未授权，请先登录")

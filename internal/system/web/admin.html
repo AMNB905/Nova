@@ -10,7 +10,6 @@
   header { background: #1d2129; color: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 16px; }
   header h1 { font-size: 16px; margin: 0; font-weight: 600; }
   header .state { margin-left: auto; font-size: 12px; opacity: .8; }
-  header .perf-link { color: #c9d8ff; font-size: 12px; }
   main { max-width: 1180px; margin: 16px auto; padding: 0 16px 48px; }
   section { background: #fff; border: 1px solid #e5e6eb; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
   h2 { font-size: 14px; margin: 0 0 10px; }
@@ -35,13 +34,31 @@
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .tabs button { background: #fff; color: #1d2129; border-color: #c9cdd4; }
   .tabs button.active { background: #165dff; color: #fff; border-color: #165dff; }
-</style>
+  .perf-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0; }
+  .perf-card { border:1px solid #e5e6eb; border-radius:8px; padding:10px; }
+  .perf-card b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .perf-card span { font-size:12px; color:#4e5969; }
+  .perf-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+  .perf-chart { min-width:0; }
+  canvas { display:block; width:100%; height:180px; }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:8px; border-bottom:1px solid #e5e6eb; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  @media (prefers-color-scheme:dark) {
+    body { background:#14161a; color:#e5e6eb; }
+    section,.card,.perf-card { background:#1d2129; border-color:#353a45; }
+    input[type=text],input[type=password],input[type=number],textarea,select { background:#14161a; color:#e5e6eb; border-color:#4e5969; }
+    pre { background:#14161a; border-color:#353a45; }
+    th,td { border-color:#353a45; }
+    .muted,.row>label,.card span,.perf-card span,th { color:#a9b0bc; }
+  }
 </head>
 <body>
 <header>
   <h1>AMmusic 后台</h1>
-  <a class="perf-link" href="performance.php">性能监控</a>
   <span class="state" id="state">未登录</span>
+  <button class="ghost hidden" id="logoutBtn" type="button">退出</button>
 </header>
 <main>
   <section id="loginBox">
@@ -56,6 +73,28 @@
   <div id="panel" class="hidden">
     <div class="tabs" id="tabs"></div>
     <section id="overview"><h2>概览</h2><div class="grid" id="overviewGrid"></div><pre id="overviewRaw" style="margin-top:10px"></pre></section>
+
+    <section id="performance" class="hidden">
+      <div class="row"><div><h2>服务性能</h2><span class="muted" id="perfUpdated">等待采样</span></div><button class="ghost" id="perfRefresh">立即刷新</button></div>
+      <div class="perf-grid">
+        <div class="perf-card"><b id="perfCPU">—</b><span>进程 CPU（占机器总量）</span></div>
+        <div class="perf-card"><b id="perfHeap">—</b><span>Go 堆内存</span></div>
+        <div class="perf-card"><b id="perfGoroutines">—</b><span>Goroutine 数</span></div>
+        <div class="perf-card"><b id="perfInFlight">—</b><span>处理中请求</span></div>
+        <div class="perf-card"><b id="perfRequests">—</b><span>进程累计请求</span></div>
+        <div class="perf-card"><b id="perfErrors">—</b><span>累计 5xx</span></div>
+        <div class="perf-card"><b id="perfP95">—</b><span>最近采样 P95 延迟</span></div>
+        <div class="perf-card"><b id="perfGC">—</b><span>GC 次数</span></div>
+      </div>
+      <div class="perf-charts">
+        <section class="perf-chart"><h2>请求延迟 P95（毫秒）</h2><canvas id="perfLatencyChart" aria-label="P95 latency trend"></canvas></section>
+        <section class="perf-chart"><h2>Go 堆内存（MiB）</h2><canvas id="perfMemoryChart" aria-label="Heap memory trend"></canvas></section>
+      </div>
+      <section><h2>路由概况</h2><p class="muted">最近最多 4096 个请求样本；按模块聚合，不保存查询参数、路径 ID 或请求内容。</p>
+        <div class="table-wrap"><table><thead><tr><th>方法</th><th>路由组</th><th>请求数</th><th>4xx</th><th>5xx</th><th>平均 ms</th><th>P95 ms</th></tr></thead><tbody id="perfRoutes"><tr><td colspan="7" class="muted">暂无采样</td></tr></tbody></table></div>
+      </section>
+      <p class="muted">仅在此标签激活时每 10 秒读取一次本机性能快照，不调用音乐平台或其他业务上游接口。</p>
+    </section>
 
     <section id="notices" class="hidden">
       <h2>公告</h2>
@@ -95,12 +134,19 @@
     <section id="cookies" class="hidden">
       <h2>音源 Cookie</h2>
       <div class="row">
-        <label><span>音源</span><select id="cKey"><option value="qq">QQ音乐</option><option value="wy">网易云</option><option value="wy_qr">网易云(扫码)</option></select></label>
+        <label><span>音源</span><select id="cKey"><option value="qq">QQ音乐</option><option value="wy">网易云</option><option value="wy_qr">网易云(扫码)</option><option value="qs">汽水音乐</option><option value="bd">波点音乐</option></select></label>
         <button class="ghost" id="cGet">读取当前值</button>
-        <button class="ghost" id="cVerify">验证</button>
+        <button class="ghost" id="cVerify">本地检查</button>
+        <button class="ghost" id="cReset">清除覆盖并回退配置</button>
       </div>
-      <div class="row"><label><span>Cookie（k=v; k2=v2）</span><textarea id="cValue"></textarea></label></div>
-      <div class="row"><button id="cSave">保存</button><button class="ghost" id="cReload">刷新概览</button></div>
+      <div id="cCookieFields" class="row"><label><span id="cValueLabel">Cookie（k=v; k2=v2）</span><textarea id="cValue" autocomplete="off"></textarea></label></div>
+      <div id="cBodianFields" class="row hidden">
+        <label><span>波点 UID</span><input type="text" id="cBDUID" autocomplete="off"></label>
+        <label><span>波点 Token</span><input type="password" id="cBDToken" autocomplete="new-password"></label>
+        <label><span>Device ID</span><input type="text" id="cBDDevice" autocomplete="off"></label>
+      </div>
+      <div class="row"><button id="cSave">保存并生效</button><button class="ghost" id="cReload">刷新状态</button></div>
+      <p class="muted">Cookie/Token 仅在管理员明确读取时显示；本地检查不发起上游请求。清除覆盖后回退到环境/配置或部署文件。</p>
       <pre id="cookiesRaw"></pre>
     </section>
 
@@ -130,7 +176,12 @@
         <label><span>模式</span><select id="mMode"><option value="merge">merge</option><option value="replace">replace</option></select></label>
         <label><span>源用户名（确认）</span><input type="text" id="mConfirm"></label>
       </div>
-      <div class="row"><button class="ghost" id="mPreview">预检</button><button id="mRun">执行迁移</button><button class="ghost" id="mLog">查看日志</button></div>
+      <div class="row"><button class="ghost" id="mPreview">账号迁移预检</button><button id="mRun">执行站内迁移</button><button class="ghost" id="mLog">查看迁移日志</button></div>
+      <hr>
+      <h3>备份文件迁移</h3>
+      <div class="row"><label><span>account-export JSON / data 字段内容</span><textarea id="mPayload" spellcheck="false" placeholder="粘贴从旧站导出的 account-export JSON；不会上传到第三方"></textarea></label></div>
+      <div class="row"><button class="ghost" id="mExport">导出源账号备份</button><button class="ghost" id="mJSONPreview">预检备份导入</button><button id="mJSONImport">导入备份到目标账号</button></div>
+      <p class="muted">备份不包含密码哈希或 Cookie 值。默认只导入数据，不删除任何账号；replace 会覆盖目标云库与个人资料，请先下载目标站备份。</p>
       <pre id="migrateRaw"></pre>
     </section>
 
@@ -145,10 +196,19 @@
 (function () {
   var API = "api.php";
   var token = "";
+  var perfTimer = 0;
+  var perfHistory = [];
+  var activeTab = "overview";
   var $ = function (id) { return document.getElementById(id); };
   var state = $("state");
 
   function setState(text) { state.textContent = text || "未登录"; }
+  function showLogin(message) {
+    if (perfTimer) { clearInterval(perfTimer); perfTimer = 0; }
+    token = ""; perfHistory = []; activeTab = "overview";
+    $("panel").classList.add("hidden"); $("loginBox").classList.remove("hidden");
+    $("logoutBtn").classList.add("hidden"); setState(message || "未登录");
+  }
 
   function api(action, opts) {
     opts = opts || {};
@@ -163,11 +223,96 @@
     }
     return fetch(API + qs, init).then(function (res) {
       return res.json().catch(function () { return { code: res.status, message: "HTTP " + res.status }; });
+    }).then(function (result) {
+      if (result && result.code === 401 && token) { showLogin("登录已失效，请重新登录"); }
+      return result;
     });
   }
 
   function show(id, data) { $(id).textContent = JSON.stringify(data, null, 2); }
   function fail(id, data) { show(id, data); }
+  function perfFmt(value, digits) {
+    var n = Number(value);
+    return Number.isFinite(n) ? n.toFixed(digits || 0) : "—";
+  }
+  function drawPerf(canvas, values, color, unit) {
+    var rect = canvas.getBoundingClientRect();
+    var ratio = window.devicePixelRatio || 1;
+    var width = Math.max(220, Math.floor(rect.width));
+    var height = Math.max(120, Math.floor(rect.height));
+    canvas.width = width * ratio; canvas.height = height * ratio;
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height);
+    var left = 42, right = 10, top = 12, bottom = 24;
+    var plotW = width - left - right, plotH = height - top - bottom;
+    ctx.strokeStyle = "rgba(134,144,156,.25)"; ctx.lineWidth = 1;
+    for (var i = 0; i < 4; i++) {
+      var y = top + plotH * i / 3;
+      ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
+    }
+    ctx.fillStyle = "#86909c"; ctx.font = "11px system-ui";
+    if (!values.length) { ctx.fillText("等待采样", left, top + 18); return; }
+    var min = Math.min.apply(null, values), max = Math.max.apply(null, values);
+    if (max === min) { max += 1; min = Math.max(0, min - 1); }
+    ctx.fillText(perfFmt(max, 1) + unit, 2, top + 4);
+    ctx.fillText(perfFmt(min, 1) + unit, 2, top + plotH);
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    values.forEach(function (v, index) {
+      var x = left + (values.length < 2 ? plotW : plotW * index / (values.length - 1));
+      var y = top + plotH - ((v - min) / (max - min)) * plotH;
+      if (index === 0) { ctx.moveTo(x, y); } else { ctx.lineTo(x, y); }
+    });
+    ctx.stroke();
+  }
+  function renderPerfRoutes(routes) {
+    var body = $("perfRoutes"); body.textContent = "";
+    if (!routes || !routes.length) {
+      var row = document.createElement("tr"), cell = document.createElement("td");
+      cell.colSpan = 7; cell.className = "muted"; cell.textContent = "暂无采样"; row.appendChild(cell); body.appendChild(row); return;
+    }
+    routes.forEach(function (route) {
+      var row = document.createElement("tr");
+      [route.method, route.route, route.requests, route.clientErrors, route.serverErrors,
+        perfFmt(route.averageLatencyMs, 1), perfFmt(route.p95LatencyMs, 1)].forEach(function (value, index) {
+        var cell = document.createElement("td"); cell.textContent = String(value == null ? "" : value);
+        if (index >= 2) { cell.className = "num"; }
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+  }
+  function refreshPerformance() {
+    if (!token || activeTab !== "performance") { return; }
+    $("perfRefresh").disabled = true;
+    api("performance", { method: "GET" }).then(function (result) {
+      if (result.code !== 0 || !result.metrics) { setState(result.message || "性能数据读取失败"); return; }
+      var m = result.metrics;
+      $("perfCPU").textContent = m.cpuPercent == null ? "采样中" : perfFmt(m.cpuPercent, 1) + "%";
+      $("perfHeap").textContent = perfFmt(m.memory.heapAllocMb, 1) + " MiB";
+      $("perfGoroutines").textContent = perfFmt(m.memory.goroutines, 0);
+      $("perfInFlight").textContent = perfFmt(m.inFlight, 0);
+      $("perfRequests").textContent = Number(m.requestCount || 0).toLocaleString();
+      $("perfErrors").textContent = Number(m.serverErrorCount || 0).toLocaleString();
+      $("perfP95").textContent = perfFmt(m.p95LatencyMs, 1) + " ms";
+      $("perfGC").textContent = Number(m.memory.numGc || 0).toLocaleString();
+      perfHistory.push({ latency: Number(m.p95LatencyMs || 0), heap: Number(m.memory.heapAllocMb || 0) });
+      if (perfHistory.length > 60) { perfHistory.shift(); }
+      drawPerf($("perfLatencyChart"), perfHistory.map(function (x) { return x.latency; }), "#165dff", " ms");
+      drawPerf($("perfMemoryChart"), perfHistory.map(function (x) { return x.heap; }), "#14a675", " MiB");
+      renderPerfRoutes(m.routes);
+      $("perfUpdated").textContent = "最近更新 " + new Date().toLocaleTimeString() + " · 最近采样 " + perfFmt(m.sampledRequestCount, 0) + " 条";
+      setState("已登录 · 性能数据已更新");
+    }).catch(function () { setState("性能数据读取失败，请检查服务连接"); })
+      .finally(function () { $("perfRefresh").disabled = false; });
+  }
+  $("perfRefresh").onclick = refreshPerformance;
+  $("logoutBtn").onclick = function () { showLogin("已退出"); };
+  window.addEventListener("resize", function () {
+    if (activeTab === "performance" && perfHistory.length) {
+      drawPerf($("perfLatencyChart"), perfHistory.map(function (x) { return x.latency; }), "#165dff", " ms");
+      drawPerf($("perfMemoryChart"), perfHistory.map(function (x) { return x.heap; }), "#14a675", " MiB");
+    }
+  });
 
   $("loginBtn").onclick = function () {
     $("loginBtn").disabled = true;
@@ -178,7 +323,10 @@
         setState("已登录");
         $("loginBox").classList.add("hidden");
         $("panel").classList.remove("hidden");
+        $("logoutBtn").classList.remove("hidden");
         loadOverview();
+        var wanted = (location.hash || "").replace(/^#/, "");
+        if (wanted && tabs.some(function (t) { return t[0] === wanted; })) { activateTab(wanted); }
       } else {
         setState(r.message || "登录失败");
       }
@@ -211,24 +359,30 @@
   }
 
   var tabs = [
-    ["overview", "概览"], ["notices", "公告"], ["release", "发布"],
+    ["overview", "概览"], ["performance", "性能"], ["notices", "公告"], ["release", "发布"],
     ["cookies", "Cookie"], ["users", "用户"], ["migrate", "迁移"], ["xk", "壁纸"]
   ];
   var tabsBox = $("tabs");
+  function activateTab(name) {
+    activeTab = name;
+    tabs.forEach(function (t) { $(t[0]).classList.toggle("hidden", t[0] !== name); });
+    Array.prototype.forEach.call(tabsBox.children, function (button, index) {
+      button.classList.toggle("active", tabs[index] && tabs[index][0] === name);
+    });
+    if (location.hash !== "#" + name) { history.replaceState(null, "", "#" + name); }
+    if (perfTimer) { clearInterval(perfTimer); perfTimer = 0; }
+    if (name === "performance" && token) {
+      refreshPerformance();
+      perfTimer = setInterval(refreshPerformance, 10000);
+    }
+  }
   tabs.forEach(function (t, i) {
     var b = document.createElement("button");
     b.textContent = t[1];
     if (i === 0) { b.classList.add("active"); }
-    b.onclick = function () {
-      Array.prototype.forEach.call(tabsBox.children, function (x) { x.classList.remove("active"); });
-      b.classList.add("active");
-      tabs.forEach(function (o) {
-        $(o[0]).classList.toggle("hidden", o[0] !== t[0]);
-      });
-    };
+    b.onclick = function () { activateTab(t[0]); };
     tabsBox.appendChild(b);
   });
-
   $("nReload").onclick = function () { api("list", { method: "GET" }).then(function (r) { show("noticesRaw", r); }); };
   $("nSave").onclick = function () {
     var t = $("nTitle").value.trim();
@@ -264,17 +418,39 @@
     }}).then(function (r) { show("releaseRaw", r); });
   };
 
+  function updateCookieFields() {
+    var isBodian = $("cKey").value === "bd";
+    $("cBodianFields").classList.toggle("hidden", !isBodian);
+    $("cCookieFields").classList.toggle("hidden", isBodian);
+    $("cValueLabel").textContent = $("cKey").value === "qs" ? "汽水 Cookie/session（按后端格式）" : "Cookie（k=v; k2=v2）";
+  }
+  $("cKey").onchange = updateCookieFields;
+  updateCookieFields();
   $("cReload").onclick = function () { api("cookie_list", { method: "GET" }).then(function (r) { show("cookiesRaw", r); }); };
   $("cGet").onclick = function () {
     api("cookie_get", { method: "GET", query: "key=" + encodeURIComponent($("cKey").value) })
-      .then(function (r) { $("cValue").value = r.cookie || ""; show("cookiesRaw", { code: r.code, key: r.key, message: r.message }); });
+      .then(function (r) {
+        if ($("cKey").value === "bd") {
+          var secret = r.secret || {};
+          $("cBDUID").value = secret.uid || "";
+          $("cBDToken").value = secret.token || "";
+          $("cBDDevice").value = secret.devId || "";
+        } else { $("cValue").value = r.cookie || r.secret || ""; }
+        show("cookiesRaw", { code: r.code, key: r.key, kind: r.kind, message: r.message });
+      });
   };
   $("cSave").onclick = function () {
-    api("cookie_save", { method: "POST", body: { key: $("cKey").value, cookie: $("cValue").value } })
-      .then(function (r) { show("cookiesRaw", r); });
+    var key = $("cKey").value;
+    var body = key === "bd" ? { key: key, secret: { uid: $("cBDUID").value.trim(), token: $("cBDToken").value.trim(), devId: $("cBDDevice").value.trim() } } : { key: key, cookie: $("cValue").value };
+    api("cookie_save", { method: "POST", body: body }).then(function (r) { show("cookiesRaw", r); });
   };
   $("cVerify").onclick = function () {
     api("cookie_verify", { method: "POST", body: { key: $("cKey").value } }).then(function (r) { show("cookiesRaw", r); });
+  };
+  $("cReset").onclick = function () {
+    var key = $("cKey").value;
+    if (!confirm("清除 " + key + " 的管理覆盖值并回退到配置/部署文件？")) { return; }
+    api("cookie_reset", { method: "POST", body: { key: key } }).then(function (r) { show("cookiesRaw", r); });
   };
 
   $("uReload").onclick = function () {
@@ -308,6 +484,41 @@
     }}).then(function (r) { show("migrateRaw", r); });
   };
   $("mLog").onclick = function () { api("admin_migrate_log", { method: "GET" }).then(function (r) { show("migrateRaw", r); }); };
+  function readMigrationPayload() {
+    try {
+      var value = JSON.parse($("mPayload").value);
+      if (!value || typeof value !== "object" || Array.isArray(value)) { throw new Error("备份必须是 JSON 对象"); }
+      return value;
+    } catch (error) {
+      show("migrateRaw", { code: 400, message: "备份 JSON 无效：" + error.message });
+      return null;
+    }
+  }
+  function backupRequest(action) {
+    var payload = readMigrationPayload();
+    if (!payload) { return Promise.resolve(null); }
+    var targetUid = $("mDst").value.trim();
+    if (!targetUid) { show("migrateRaw", { code: 400, message: "请填写目标账号 UID" }); return Promise.resolve(null); }
+    return api(action, { method: "POST", body: { targetUid: targetUid, payload: payload, mode: $("mMode").value, deleteSource: false } });
+  }
+  $("mJSONPreview").onclick = function () { backupRequest("admin_user_migrate_json_preview").then(function (r) { if (r) { show("migrateRaw", r); } }); };
+  $("mJSONImport").onclick = function () {
+    if (!confirm($("mMode").value === "replace" ? "replace 将覆盖目标云库及部分个人资料，确认先备份并继续？" : "确认将备份数据合并到目标账号？")) { return; }
+    backupRequest("admin_user_migrate_json").then(function (r) { if (r) { show("migrateRaw", r); } });
+  };
+  $("mExport").onclick = function () {
+    var uid = $("mSrc").value.trim();
+    if (!uid) { show("migrateRaw", { code: 400, message: "请填写源账号 UID" }); return; }
+    api("admin_user_export", { method: "GET", query: "uid=" + encodeURIComponent(uid) }).then(function (r) {
+      show("migrateRaw", r);
+      if (r.code !== 0 || !r.data) { return; }
+      var blob = new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json;charset=utf-8" });
+      var link = document.createElement("a");
+      link.href = URL.createObjectURL(blob); link.download = "account-export-" + uid.replace(/[^A-Za-z0-9_-]/g, "_") + ".json";
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+    });
+  };
 
   $("xStatus").onclick = function () { api("xk_status", { method: "GET" }).then(function (r) { show("xkRaw", r); }); };
   $("xStep").onclick = function () {

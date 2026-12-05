@@ -68,15 +68,15 @@ level=INFO msg="ammusic starting" version=20261205-0306-bbfbd5a
 
 ## 5. 配置与凭据
 
-`config.json`、`data/cookies/`、`data/bodian/`、`data/qishui/`、`data/accounts/` 含真实凭据与用户数据，已在 `.gitignore` 中排除。仓库里只有 `config.example.json`（占位符）。
+`config.json`、`data/cookies/`、`data/bodian/`、`data/qishui/`、`data/accounts/` 与部署用的 `data/xk/refresh_key.php` 含凭据或用户数据，均不得提交到仓库。仓库只保留使用空值/占位符的 `config.example.json`。星空刷新密钥的程序默认值为空，必须在私有配置或环境变量中设置高熵唯一值；不要恢复旧仓库中已暴露的密钥。
 
-QQ Cookie 有三处存储，优先级为 **Redis `cookie:qqCookie` > `data/cookies/qq.json` > `config.json` 的 `qqCookie`**。更换 Cookie 时必须同时更新 Redis 与 `config.json`，否则旧值仍会生效。
+管理界面可以维护全局音源凭据。管理员读取原始 Cookie/Token 时应确保使用 HTTPS 管理连接，并限制后台访问来源；备份文件也可能包含个人资料和播放历史，应按敏感数据管理。
 
 ## 6. 后台入口
 
 | 面板 | 路径 |
 | --- | --- |
-| 管理面板（公告/更新/Cookie/账户/性能） | `/System/admin.php` |
-| 性能监控 | `/System/performance.php` |
+| 统一管理面板（公告/更新/Cookie/账户/性能） | `/System/admin.php` |
+| 旧性能入口（重定向到统一面板性能标签） | `/System/performance.php` |
 
-子目录部署时加 `/Music` 前缀。登录密码取 `config.json` 的 `system.adminPassword`，会话 token 为 `sha256(密码 + 当天日期)`，改密码后旧会话当天仍可能有效，建议改完重启。
+子目录部署时加 `/Music` 前缀。管理员密码取 `config.json` 的 `system.adminPassword`；请部署前修改默认值，并通过 TLS 和可信反向代理访问后台。性能标签与后台共用同一登录会话。

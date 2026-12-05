@@ -682,17 +682,13 @@ func (rt *router) loginQRStatus(w http.ResponseWriter, r *http.Request) {
 	data := qrStatusOut{Code: code, Message: sget(j, "message")}
 	lines := cookieLines(j["cookie"])
 	if code == 803 || (code == 200 && len(lines) > 0) {
-		if raw := qrCookieRaw(lines); raw != "" {
-			if _, ok := rt.d.Cookies.Save(r.Context(), cookie.WYQR, raw); !ok {
-				httpx.Fail(w, http.StatusInternalServerError, "Cookie 文件写入失败")
-				return
-			}
-		}
+		// A device login is personal. Administrators may explicitly promote a
+		// returned cookie via System, but this endpoint never writes globals.
 		nick := sget(j, "nickname")
 		avatar := forceHTTPS(sget(j, "avatarUrl"))
 		uid := sget(j, "uid")
-		saved := true
-		hint := "已保存到 cookie_qr.txt（除播放外接口生效）"
+		saved := false
+		hint := "仅返回本次扫码 Cookie，未修改服务器全局凭据"
 		ck := cookieStringFromLines(lines)
 		data.Nickname = &nick
 		data.AvatarURL = &avatar

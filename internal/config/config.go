@@ -192,10 +192,10 @@ func Default() *Config {
 			CloudLibrary:               true,
 			Downloads:                  true,
 		},
-		System: SystemConfig{AdminPassword: "admin123"},
+		System: SystemConfig{AdminPassword: ""},
 		XK: XKConfig{
 			DataDir:    "data/xk",
-			RefreshKey: "3af1f25a52ad77c10b1830c008fe58a4",
+			RefreshKey: "",
 		},
 		ShutdownGrace: 20 * time.Second,
 	}

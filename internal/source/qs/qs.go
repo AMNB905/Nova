@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"ammusic/internal/config"
+	"ammusic/internal/cookie"
 	"ammusic/internal/deps"
 	"ammusic/internal/upstream"
 )
@@ -53,9 +54,10 @@ var (
 // client is the per-mount state; it is immutable after construction except for
 // the single-flight group.
 type client struct {
-	cfg *config.Config
-	up  *upstream.Client
-	raw *http.Client
+	cfg     *config.Config
+	up      *upstream.Client
+	raw     *http.Client
+	cookies *cookie.Store
 
 	signerURL   string
 	signerToken string
@@ -87,6 +89,7 @@ func newClient(d *deps.Deps) *client {
 	}
 	c := &client{
 		cfg:         cfg,
+		cookies:     d.Cookies,
 		up:          d.Up,
 		raw:         d.RawHTTP,
 		signerURL:   strings.TrimRight(cfg.Qishui.SignerURL, "/"),
@@ -113,6 +116,9 @@ func newClient(d *deps.Deps) *client {
 	if c.raw == nil {
 		c.raw = c.up.HTTPClient()
 	}
+	if c.cookies != nil {
+		c.cookies.SetFallback(cookie.QS, "deployment-file", c.readLegacyCookie)
+	}
 	return c
 }
 
@@ -136,20 +142,47 @@ var (
 	cookiePrefixRe = regexp.MustCompile(`(?i)^cookie\s*:`)
 	cookieStripRe  = regexp.MustCompile(`(?i)^cookie\s*:\s*`)
 	cookieKVLineRe = regexp.MustCompile(`^[0-9A-Za-z_-]+\s*=`)
-	sessionIDRe    = regexp.MustCompile(`(?i)sessionid`)
 )
 
 func trimPHPSpace(s string) string {
 	return strings.Trim(s, " \t\n\r\x00\x0b")
 }
 
-// readCookie mirrors QishuiApi::readCookie ("COOKIE: " line or bare line,
-// re-read on every request). "" means "not found".
+// readCookie uses managed credentials first and the deployment snapshot as its
+// fallback; a reset returns to the snapshot without resurrecting stale KV data.
 func (c *client) readCookie() string {
-	raw, err := os.ReadFile(c.cookiePath())
-	if err != nil {
-		return ""
+	if c.cookies != nil {
+		return c.cookies.Get(context.Background(), cookie.QS)
 	}
+	value, _ := c.readLegacyCookie()
+	return value
+}
+
+func (c *client) readLegacyCookie() (string, error) {
+	raw, err := cookie.ReadBoundedFile(c.cookiePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(string(raw))
+	if text == "" {
+		return "", nil
+	}
+	if len(raw) > cookie.MaxSecretBytes {
+		return "", cookie.ErrInvalid
+	}
+	for _, ch := range string(raw) {
+		if (ch < 32 && ch != '\r' && ch != '\n' && ch != '\t') || ch == 127 {
+			return "", cookie.ErrInvalid
+		}
+	}
+	if value, err := cookie.NormalizeFor(cookie.QS, text); err == nil {
+		return value, nil
+	}
+	// Legacy qs_cookie.php snapshots can include a PHP wrapper. Only accept a
+	// complete cookie/header line containing an exact non-empty session key.
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = trimPHPSpace(line)
 		if line == "" || line[0] == '#' {
@@ -160,11 +193,11 @@ func (c *client) readCookie() string {
 		} else if !cookieKVLineRe.MatchString(line) {
 			continue
 		}
-		if strings.Contains(line, "=") && sessionIDRe.MatchString(line) {
-			return line
+		if value, err := cookie.NormalizeFor(cookie.QS, line); err == nil {
+			return value, nil
 		}
 	}
-	return ""
+	return "", cookie.ErrInvalid
 }
 
 // ---------------- request construction ----------------

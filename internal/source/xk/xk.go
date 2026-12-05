@@ -255,7 +255,7 @@ func (h *handlers) apiInfo(w http.ResponseWriter, r *http.Request) {
 		kv{"/random", "随机18条(实时)"},
 		kv{"/search?q=关键词", "搜索"},
 		kv{"/cover?url=", "封面代理缓存(白名单域名)"},
-		kv{"/refresh?key=", "更新数据(密钥见 data/refresh_key.php, 首次调用自动生成)"},
+		kv{"/refresh?key=", "更新数据(密钥由 xk.refreshKey / XK_REFRESH_KEY 私有配置提供)"},
 		kv{"/refresh/status?key=", "分片刷新进度(后台面板用)"},
 		kv{"/refresh/step?key=&reset=1", "分片刷新:处理下一批,循环调用直到 done"},
 	)

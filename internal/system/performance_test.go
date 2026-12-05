@@ -59,14 +59,19 @@ func TestPerformanceEndpointRequiresAdminTokenAndReturnsSnapshot(t *testing.T) {
 	}
 }
 
-func TestPerformancePageIsServedWithoutDatabase(t *testing.T) {
+func TestPerformancePageRedirectsToUnifiedAdminWithoutDatabase(t *testing.T) {
 	mux := http.NewServeMux()
 	if err := Register(mux, &deps.Deps{Cfg: config.Default(), Monitor: monitor.New()}); err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/System/performance.php", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "AMmusic 性能监控") {
-		t.Fatalf("performance page status=%d body starts %q", rec.Code, rec.Body.String()[:min(80, rec.Body.Len())])
+	legacy := httptest.NewRecorder()
+	mux.ServeHTTP(legacy, httptest.NewRequest(http.MethodGet, "/System/performance.php", nil))
+	if legacy.Code != http.StatusFound || legacy.Header().Get("Location") != "/System/admin.php#performance" {
+		t.Fatalf("legacy performance page status=%d location=%q", legacy.Code, legacy.Header().Get("Location"))
+	}
+	admin := httptest.NewRecorder()
+	mux.ServeHTTP(admin, httptest.NewRequest(http.MethodGet, "/System/admin.php", nil))
+	if admin.Code != http.StatusOK || !strings.Contains(admin.Body.String(), "服务性能") || !strings.Contains(admin.Body.String(), `id="performance"`) {
+		t.Fatalf("unified admin page status=%d body starts %q", admin.Code, admin.Body.String()[:min(80, admin.Body.Len())])
 	}
 }

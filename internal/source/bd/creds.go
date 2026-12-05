@@ -1,13 +1,14 @@
 package bd
 
 import (
+	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"ammusic/internal/cookie"
 )
 
 // Credentials is the on-disk credential record (data/bodian/credentials.json in
@@ -23,18 +24,51 @@ type Credentials struct {
 // credStore hot-reloads credentials.json using an mtime cache, like
 // getCreds() in bodian-server.mjs, and is safe for concurrent use.
 type credStore struct {
-	path string
+	path    string
+	managed *cookie.Store
 
 	mu     sync.RWMutex
 	cached *Credentials
 	mtime  int64
 }
 
-func newCredStore(path string) *credStore { return &credStore{path: path} }
+func newCredStore(path string) *credStore {
+	if strings.TrimSpace(path) == "" {
+		path = defaultCredFile
+	}
+	s := &credStore{path: path, managed: cookie.New(nil, path+".managed")}
+	s.managed.SetFallback(cookie.BD, "deployment-file", func() (string, error) {
+		value := s.baseCreds()
+		if value == nil {
+			return "", nil
+		}
+		raw, err := json.Marshal(cookie.BodianSecret{UID: value.UID, Token: value.Token, DevID: value.DevID})
+		return string(raw), err
+	})
+	return s
+}
 
-// Creds returns the current credentials or nil when the file is missing or
-// unusable (uid/token empty).
+// Creds resolves the same managed record used by the System adapter. The
+// original deployment file remains the fallback restored by ResetCredentials.
 func (s *credStore) Creds() *Credentials {
+	out, err := s.managed.Resolve(context.Background(), cookie.BD)
+	if err != nil || out.Value == "" {
+		return nil
+	}
+	var value Credentials
+	if json.Unmarshal([]byte(out.Value), &value) != nil {
+		return nil
+	}
+	if out.Managed {
+		value.UpdatedAt = time.Unix(out.UpdatedAt, 0).UTC().Format(time.RFC3339)
+	} else if baseline := s.baseCreds(); baseline != nil {
+		value.UpdatedAt = baseline.UpdatedAt
+	}
+	return &value
+}
+
+// baseCreds hot-reloads the legacy deployment file.
+func (s *credStore) baseCreds() *Credentials {
 	s.mu.RLock()
 	cached, cachedMtime := s.cached, s.mtime
 	s.mu.RUnlock()
@@ -75,7 +109,7 @@ func (s *credStore) invalidate() {
 }
 
 func loadCredFile(path string) *Credentials {
-	raw, err := os.ReadFile(path)
+	raw, err := cookie.ReadBoundedFile(path)
 	if err != nil {
 		return nil
 	}
@@ -99,39 +133,29 @@ func stamp(t time.Time) string {
 	return strings.NewReplacer(":", "-", ".", "-").Replace(t.UTC().Format("2006-01-02T15:04:05.000Z"))
 }
 
-// Save writes the credential file, keeping up to 10 timestamped backups of the
-// previous contents. Backup failures are ignored (as in the JS try/catch).
+// Save publishes a managed override; it never truncates the deployment file.
 func (s *credStore) Save(c *Credentials, now time.Time) error {
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	if c == nil {
+		return cookie.ErrInvalid
 	}
-	if _, err := os.Stat(s.path); err == nil {
-		if data, rerr := os.ReadFile(s.path); rerr == nil {
-			backup := filepath.Join(dir, "credentials-"+stamp(now)+".json")
-			_ = os.WriteFile(backup, data, 0o644)
-		}
-	}
-	if entries, err := os.ReadDir(dir); err == nil {
-		names := make([]string, 0, len(entries))
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), "credentials-") {
-				names = append(names, e.Name())
-			}
-		}
-		sort.Strings(names)
-		for len(names) > 10 {
-			_ = os.Remove(filepath.Join(dir, names[0]))
-			names = names[1:]
-		}
-	}
-	raw, err := json.MarshalIndent(c, "", "  ")
+	raw, err := json.Marshal(cookie.BodianSecret{UID: c.UID, Token: c.Token, DevID: c.DevID})
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(s.path, raw, 0o644); err != nil {
-		return err
-	}
-	s.invalidate()
-	return nil
+	_, err = s.managed.SaveDetailed(context.Background(), cookie.BD, string(raw))
+	return err
+}
+
+// CredentialSnapshot exposes provenance plus a JSON secret to the admin adapter.
+// Value must only be included in the explicitly authenticated get action.
+func CredentialSnapshot(ctx context.Context, path string) (cookie.Snapshot, error) {
+	return newCredStore(path).managed.Resolve(ctx, cookie.BD)
+}
+
+func SaveCredentials(ctx context.Context, path, raw string) (cookie.Snapshot, error) {
+	return newCredStore(path).managed.SaveDetailed(ctx, cookie.BD, raw)
+}
+
+func ResetCredentials(ctx context.Context, path string) (cookie.Snapshot, error) {
+	return newCredStore(path).managed.Reset(ctx, cookie.BD)
 }

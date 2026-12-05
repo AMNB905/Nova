@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"ammusic/internal/accounts"
+
 	"golang.org/x/crypto/bcrypt"
 
 	"net/http"
@@ -412,68 +414,16 @@ var purgeTables = []struct{ table, col string }{
 }
 
 func (s *srv) purgeUser(ctx context.Context, uid string) (map[string]any, error) {
-	stats := map[string]any{
-		"user": 0, "sessions": 0, "library": 0, "history": 0, "cookies": 0,
-		"avatars": 0, "friends": 0, "chats": 0, "messages": 0,
-		"invites": 0, "likes": 0, "visits": 0,
-	}
-	tx, err := s.d.DB.BeginTx(ctx, nil)
+	stats, err := accounts.DeleteAccount(ctx, s.d.DB, uid)
 	if err != nil {
-		return stats, err
+		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	for _, t := range purgeTables {
-		if !s.tableExists(ctx, t.table) {
-			continue
-		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM "+t.table+" WHERE "+t.col+"=?", uid)
-		if err != nil {
-			// Columns are probed defensively: a schema change must not abort
-			// the whole purge.
-			continue
-		}
-		n, _ := res.RowsAffected()
-		switch t.table {
-		case "sessions":
-			stats["sessions"] = n
-		case "history":
-			stats["history"] = n
-		case "source_cookies":
-			stats["cookies"] = n
-		case "library_meta":
-			if n > 0 {
-				stats["library"] = 1
-			}
-		case "friendships", "friend_requests":
-			stats["friends"] = toInt(stats["friends"]) + n
-		case "conversations":
-			stats["chats"] = n
-		case "messages":
-			stats["messages"] = toInt(stats["messages"]) + n
-		case "room_invites":
-			stats["invites"] = toInt(stats["invites"]) + n
-		case "likes":
-			stats["likes"] = toInt(stats["likes"]) + n
-		case "visits":
-			stats["visits"] = n
-		}
+	out := make(map[string]any, len(stats))
+	for key, value := range stats {
+		out[key] = value
 	}
-	if s.tableExists(ctx, "users") {
-		res, err := tx.ExecContext(ctx, "DELETE FROM users WHERE uid=?", uid)
-		if err != nil {
-			return stats, err
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			stats["user"] = 1
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return stats, err
-	}
-	stats["avatars"] = s.removeAvatarFiles(uid)
-	return stats, nil
+	return out, nil
 }
-
 func (s *srv) removeAvatarFiles(uid string) int64 {
 	dir := filepath.Join(dataDir(s.d), "accounts", "avatars")
 	entries, err := os.ReadDir(dir)

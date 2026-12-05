@@ -120,7 +120,11 @@ go run ./cmd/amconfig \
 
 默认值按单实例、2 核 / 2 GB 主机取保守值：Go runtime 软内存预算 768 MiB、普通请求并发 32、上传并发 2、MySQL 池 8/2、Redis 池 8、上游每主机最多 16 个连接 / 8 个空闲连接；JSON 请求体最多缓存 8 MiB，上游完整响应最多读取 16 MiB。上传路径单独限流，并继续使用上传模块自身的 32 MiB 请求 / 10 MiB 单文件上限。可在 `config.example.json` 中调整 `mysqlMaxOpenConns`、`mysqlMaxIdleConns`、`memoryLimitMb`、`maxConcurrentRequests`、`maxConcurrentUploads` 和 `upstream` 下的连接 / 响应上限；环境变量也可覆写常用资源项。Go 内存限制是软限制，若 MySQL/Redis 也部署在同一台 2 GB 主机上，应结合实际峰值下调应用预算或外置数据服务。
 
-登录后台后可从顶部 **性能监控** 打开面板，也可直接访问 `/System/performance.php`（子目录部署时加 `/Music` 前缀）。使用 `system.adminPassword` 登录。面板展示进程 CPU、Go 堆、Goroutine、并发请求、累计错误、最近请求延迟分位数和按模块聚合的路由统计；数据仅在本进程内采样，最近样本最多保留 4096 条，不保存查询参数、请求体或客户端 IP。页面每 10 秒读取一次本机快照，不会触发音乐平台上游请求。该面板不依赖 MySQL。
+管理员统一从 `/System/admin.php` 登录，后台的“性能”标签和公告、Cookie、账户管理共用同一会话；旧 `/System/performance.php` 保留为重定向兼容入口（子目录部署时加 `/Music` 前缀）。性能 API 不依赖 MySQL。面板展示进程 CPU、Go 堆、Goroutine、并发请求、累计错误、最近请求延迟分位数和按模块聚合的路由统计；数据仅在本进程内采样，最近样本最多保留 4096 条，不保存查询参数、请求体或客户端 IP。仅打开性能标签时每 10 秒读取一次本机快照，不会触发音乐平台上游请求。
+
+后台 Cookie 管理覆盖 QQ、网易云（含扫码态）、汽水及波点凭据；列表默认只展示脱敏状态，读取原值需要管理员明确操作。Cookie 检查为本地格式检查，不代表上游账号有效，也不会发起音乐平台请求；“清除覆盖”会回退到配置或部署原凭据。跨服务器账户迁移支持站内账号迁移和 `account-export` JSON 备份的管理员导出、预检及导入。备份不包含密码哈希和 Cookie 明文；建议迁移前导出备份，`replace` 会覆盖目标云库及部分资料。
+
+不要把 `config.json`、`data/cookies/`、`data/bodian/`、`data/qishui/` 或部署刷新密钥提交到仓库；刷新密钥应通过私有配置/环境注入。
 
 ## 运行
 
