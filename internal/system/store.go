@@ -340,15 +340,22 @@ func (s *srv) reorderNotice(ctx context.Context, id int64, dir string) (int64, s
 
 // ---------------------------------------------------------------- release
 
+// "force" 是 MySQL 保留字，SQL 里必须加反引号，否则 1064 语法错误。
+const selectReleaseSQL = "SELECT version_code,version_name,COALESCE(notes,''),apk_url,sha256,`force`,min_supported_version_code " +
+	"FROM releases WHERE id=1"
+
+const upsertReleaseSQL = "INSERT INTO releases(id,version_code,version_name,notes,apk_url,sha256,`force`,min_supported_version_code,updated_at) " +
+	"VALUES(1,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE version_code=VALUES(version_code)," +
+	"version_name=VALUES(version_name),notes=VALUES(notes),apk_url=VALUES(apk_url),sha256=VALUES(sha256)," +
+	"`force`=VALUES(`force`),min_supported_version_code=VALUES(min_supported_version_code),updated_at=VALUES(updated_at)"
+
 func (s *srv) loadRelease(ctx context.Context) (release, error) {
 	if s.d.DB == nil {
 		return s.releaseFromFile(), nil
 	}
 	var rel release
 	var force int
-	err := s.d.DB.QueryRowContext(ctx,
-		"SELECT version_code,version_name,COALESCE(notes,''),apk_url,sha256,force,min_supported_version_code "+
-			"FROM releases WHERE id=1").Scan(&rel.VersionCode, &rel.VersionName, &rel.Notes, &rel.APKURL,
+	err := s.d.DB.QueryRowContext(ctx, selectReleaseSQL).Scan(&rel.VersionCode, &rel.VersionName, &rel.Notes, &rel.APKURL,
 		&rel.SHA256, &force, &rel.MinSupportedVersionCode)
 	if errors.Is(err, sql.ErrNoRows) {
 		fallback := s.releaseFromFile()
@@ -384,11 +391,7 @@ func (s *srv) saveRelease(ctx context.Context, rel release) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx,
-		"INSERT INTO releases(id,version_code,version_name,notes,apk_url,sha256,force,min_supported_version_code,updated_at) "+
-			"VALUES(1,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE version_code=VALUES(version_code),"+
-			"version_name=VALUES(version_name),notes=VALUES(notes),apk_url=VALUES(apk_url),sha256=VALUES(sha256),"+
-			"force=VALUES(force),min_supported_version_code=VALUES(min_supported_version_code),updated_at=VALUES(updated_at)",
+	_, err = tx.ExecContext(ctx, upsertReleaseSQL,
 		rel.VersionCode, rel.VersionName, rel.Notes, rel.APKURL, rel.SHA256, boolToInt(rel.Force),
 		rel.MinSupportedVersionCode, nowString())
 	if err != nil {

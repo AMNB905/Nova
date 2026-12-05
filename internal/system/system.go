@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -98,7 +99,7 @@ const createReleases = `CREATE TABLE IF NOT EXISTS releases (
 	notes TEXT NULL,
 	apk_url VARCHAR(1024) NOT NULL DEFAULT '',
 	sha256 CHAR(64) NOT NULL DEFAULT '',
-	force TINYINT(1) NOT NULL DEFAULT 0,
+	` + "`force`" + ` TINYINT(1) NOT NULL DEFAULT 0,
 	min_supported_version_code INT NOT NULL DEFAULT 1,
 	updated_at VARCHAR(32) NOT NULL DEFAULT ''
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
@@ -121,6 +122,10 @@ const createMigrateLog = `CREATE TABLE IF NOT EXISTS system_migrate_log (
 	source_deleted TINYINT(1) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 
+// seedReleaseSQL 与 upsertReleaseSQL 一样要给保留字 force 加反引号。
+const seedReleaseSQL = "INSERT IGNORE INTO releases(id,version_code,version_name,notes,apk_url,sha256,`force`,min_supported_version_code,updated_at) " +
+	"VALUES(1,?,?,?,?,?,?,?,?)"
+
 // ensure creates the System tables and seeds them from the legacy files. It is
 // retried at most every 10 seconds after a failure.
 func (s *srv) ensure(ctx context.Context) error {
@@ -134,6 +139,9 @@ func (s *srv) ensure(ctx context.Context) error {
 	}
 	s.lastTry = time.Now()
 	err := s.ensureSchema(ctx)
+	if err != nil {
+		slog.Warn("system: schema init failed", "err", err)
+	}
 	s.lastErr = err
 	s.ready = err == nil
 	return err
@@ -144,10 +152,15 @@ func (s *srv) ensureSchema(ctx context.Context) error {
 	if db == nil {
 		return errors.New("database not configured")
 	}
+	var errs []error
 	for _, stmt := range []string{createNotices, createReleases, createMeta, createMigrateLog} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
+			// Keep going: one broken DDL must not hide the tables after it.
+			errs = append(errs, err)
 		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
 	// Seeding is claimed through system_meta so restarts never resurrect
 	// records an administrator deleted.
@@ -190,9 +203,7 @@ func (s *srv) seed(ctx context.Context) error {
 	}
 	if data := readJSONFile(s.storeFile("release.json")); data != nil {
 		rel := releaseFromMap(data)
-		_, err := s.d.DB.ExecContext(ctx,
-			"INSERT IGNORE INTO releases(id,version_code,version_name,notes,apk_url,sha256,force,min_supported_version_code,updated_at) "+
-				"VALUES(1,?,?,?,?,?,?,?,?)",
+		_, err := s.d.DB.ExecContext(ctx, seedReleaseSQL,
 			rel.VersionCode, rel.VersionName, rel.Notes, rel.APKURL, rel.SHA256, boolToInt(rel.Force),
 			rel.MinSupportedVersionCode, nowString())
 		if err != nil {
