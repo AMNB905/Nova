@@ -100,12 +100,13 @@ type UpstreamConfig struct {
 }
 
 type QishuiConfig struct {
-	SignerURL   string `json:"signerUrl"`
-	SignerToken string `json:"signerToken"`
-	DeviceID    string `json:"deviceId"`
-	StreamToken string `json:"streamToken"`
-	CacheDir    string `json:"cacheDir"`
-	DeviceIDAlt string `json:"deviceIdAlt"`
+	SignerURL     string `json:"signerUrl"`
+	SignerToken   string `json:"signerToken"`
+	DeviceID      string `json:"deviceId"`
+	StreamToken   string `json:"streamToken"`
+	CacheDir      string `json:"cacheDir"`
+	MaxAudioBytes int64  `json:"maxAudioBytes"`
+	DeviceIDAlt   string `json:"deviceIdAlt"`
 }
 
 type BodianConfig struct {
@@ -144,12 +145,12 @@ func Default() *Config {
 		URLPrefixes:           []string{"/Music"},
 		DataDir:               "data",
 		RedisAddr:             "",
-		RedisPoolSize:         8,
-		MySQLMaxOpenConns:     8,
-		MySQLMaxIdleConns:     2,
+		RedisPoolSize:         4,
+		MySQLMaxOpenConns:     4,
+		MySQLMaxIdleConns:     1,
 		MemoryLimitMB:         768,
-		MaxConcurrentRequests: 32,
-		MaxConcurrentUploads:  2,
+		MaxConcurrentRequests: 16,
+		MaxConcurrentUploads:  1,
 		Security: SecurityConfig{
 			AppID: "am",
 			Keyring: map[string]string{
@@ -174,13 +175,14 @@ func Default() *Config {
 		Upstream: UpstreamConfig{
 			ConnectTimeout:   5 * time.Second,
 			RequestTimeout:   25 * time.Second,
-			MaxIdlePerHost:   8,
-			MaxConnsPerHost:  16,
+			MaxIdlePerHost:   4,
+			MaxConnsPerHost:  8,
 			MaxResponseBytes: 16 << 20,
 		},
 		Qishui: QishuiConfig{
-			SignerURL: "http://127.0.0.1:8899",
-			DeviceID:  "7232527872133272040",
+			SignerURL:     "http://127.0.0.1:8899",
+			DeviceID:      "7232527872133272040",
+			MaxAudioBytes: 64 << 20,
 		},
 		Bodian: BodianConfig{
 			CredentialsFile: "data/bodian/credentials.json",
@@ -253,6 +255,7 @@ func Load() (*Config, error) {
 	env(&cfg.Qishui.DeviceID, "QISHUI_DEVICE_ID")
 	env(&cfg.Qishui.StreamToken, "QISHUI_STREAM_TOKEN")
 	env(&cfg.Qishui.CacheDir, "QISHUI_CACHE_DIR")
+	envInt64(&cfg.Qishui.MaxAudioBytes, "QISHUI_MAX_AUDIO_BYTES")
 
 	env(&cfg.Bodian.CredentialsFile, "BD_CREDENTIALS_FILE")
 	env(&cfg.Bodian.AdminTokenFile, "BD_ADMIN_TOKEN_FILE")
@@ -267,7 +270,7 @@ func Load() (*Config, error) {
 		cfg.DataDir = "data"
 	}
 	if cfg.MySQLMaxOpenConns <= 0 {
-		cfg.MySQLMaxOpenConns = 8
+		cfg.MySQLMaxOpenConns = 4
 	}
 	if cfg.MySQLMaxOpenConns > 64 {
 		cfg.MySQLMaxOpenConns = 64
@@ -279,7 +282,7 @@ func Load() (*Config, error) {
 		cfg.MySQLMaxIdleConns = cfg.MySQLMaxOpenConns
 	}
 	if cfg.RedisPoolSize <= 0 {
-		cfg.RedisPoolSize = 8
+		cfg.RedisPoolSize = 4
 	}
 	if cfg.RedisPoolSize > 64 {
 		cfg.RedisPoolSize = 64
@@ -288,25 +291,25 @@ func Load() (*Config, error) {
 		cfg.MemoryLimitMB = 768
 	}
 	if cfg.MaxConcurrentRequests <= 0 {
-		cfg.MaxConcurrentRequests = 32
+		cfg.MaxConcurrentRequests = 16
 	}
 	if cfg.MaxConcurrentRequests > 256 {
 		cfg.MaxConcurrentRequests = 256
 	}
 	if cfg.MaxConcurrentUploads <= 0 {
-		cfg.MaxConcurrentUploads = 2
+		cfg.MaxConcurrentUploads = 1
 	}
 	if cfg.MaxConcurrentUploads > 16 {
 		cfg.MaxConcurrentUploads = 16
 	}
 	if cfg.Upstream.MaxIdlePerHost <= 0 {
-		cfg.Upstream.MaxIdlePerHost = 8
+		cfg.Upstream.MaxIdlePerHost = 4
 	}
 	if cfg.Upstream.MaxIdlePerHost > 64 {
 		cfg.Upstream.MaxIdlePerHost = 64
 	}
 	if cfg.Upstream.MaxConnsPerHost <= 0 {
-		cfg.Upstream.MaxConnsPerHost = 16
+		cfg.Upstream.MaxConnsPerHost = 8
 	}
 	if cfg.Upstream.MaxConnsPerHost > 128 {
 		cfg.Upstream.MaxConnsPerHost = 128
@@ -319,6 +322,12 @@ func Load() (*Config, error) {
 	}
 	if cfg.Upstream.MaxResponseBytes > 128<<20 {
 		cfg.Upstream.MaxResponseBytes = 128 << 20
+	}
+	if cfg.Qishui.MaxAudioBytes <= 0 {
+		cfg.Qishui.MaxAudioBytes = 64 << 20
+	}
+	if cfg.Qishui.MaxAudioBytes > 256<<20 {
+		cfg.Qishui.MaxAudioBytes = 256 << 20
 	}
 	return cfg, nil
 }
@@ -342,6 +351,14 @@ func env(dst *string, names ...string) {
 func envInt(dst *int, name string) {
 	if v := os.Getenv(name); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
+			*dst = n
+		}
+	}
+}
+
+func envInt64(dst *int64, name string) {
+	if v := os.Getenv(name); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			*dst = n
 		}
 	}

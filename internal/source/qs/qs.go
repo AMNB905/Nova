@@ -59,15 +59,18 @@ type client struct {
 	raw     *http.Client
 	cookies *cookie.Store
 
-	signerURL   string
-	signerToken string
-	deviceID    string
-	streamToken string
-	cacheDir    string
-	apiBase     string
+	signerURL     string
+	signerToken   string
+	deviceID      string
+	streamToken   string
+	cacheDir      string
+	maxAudioBytes int64
+	apiBase       string
 
 	sf singleflight.Group
 }
+
+var decodeSlots = make(chan struct{}, 1)
 
 // Register mounts the Qishui routes. It is the only exported symbol.
 func Register(mux *http.ServeMux, d *deps.Deps) {
@@ -88,15 +91,16 @@ func newClient(d *deps.Deps) *client {
 		cfg = config.Default()
 	}
 	c := &client{
-		cfg:         cfg,
-		cookies:     d.Cookies,
-		up:          d.Up,
-		raw:         d.RawHTTP,
-		signerURL:   strings.TrimRight(cfg.Qishui.SignerURL, "/"),
-		signerToken: cfg.Qishui.SignerToken,
-		deviceID:    cfg.Qishui.DeviceID,
-		streamToken: cfg.Qishui.StreamToken,
-		apiBase:     qsAPIBase,
+		cfg:           cfg,
+		cookies:       d.Cookies,
+		up:            d.Up,
+		raw:           d.RawHTTP,
+		signerURL:     strings.TrimRight(cfg.Qishui.SignerURL, "/"),
+		signerToken:   cfg.Qishui.SignerToken,
+		deviceID:      cfg.Qishui.DeviceID,
+		streamToken:   cfg.Qishui.StreamToken,
+		maxAudioBytes: cfg.Qishui.MaxAudioBytes,
+		apiBase:       qsAPIBase,
 	}
 	if c.signerURL == "" {
 		c.signerURL = "http://127.0.0.1:8899"

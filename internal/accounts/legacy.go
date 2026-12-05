@@ -119,7 +119,33 @@ func ImportLegacy(ctx context.Context, db *sql.DB, dir string) (retErr error) {
 	return nil
 }
 
+// legacyStorePath 在 dir 下按「.json 优先、.php 兜底」找同名存储文件；
+// 都不存在时返回 .json 路径，读出来自然是 os.ErrNotExist（按缺失处理）。
+func legacyStorePath(dir, name string) string {
+	for _, ext := range []string{".json", ".php"} {
+		p := filepath.Join(dir, name+ext)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return filepath.Join(dir, name+".json")
+}
+
+// legacyStoreFile 判断目录项是否是可导入的存储文件（.php / .json）。
+func legacyStoreFile(name string) bool {
+	return strings.HasSuffix(name, ".php") || strings.HasSuffix(name, ".json")
+}
+
+// legacyBaseName 去掉存储文件的扩展名，得到 uid / 会话 id 之类的键。
+func legacyBaseName(name string) string {
+	name = strings.TrimSuffix(name, ".php")
+	return strings.TrimSuffix(name, ".json")
+}
+
 // readLegacyJSON reads a guard-prefixed store ("<?php exit; ?>\n{...}").
+//
+// 既认 PHP 时代的 *.php（带守卫前缀），也认 Node 重写后的 *.json：
+// 两种扩展名在目录里同名，统一由 legacyStorePath 决定读哪个。
 func readLegacyJSON(path string) (map[string]any, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -145,7 +171,7 @@ func readLegacyJSON(path string) (map[string]any, error) {
 		}
 		text = strings.TrimSpace(text[end+2:])
 	}
-	if text == "[]" && filepath.Base(path) != "users.php" {
+	if text == "[]" && legacyBaseName(path) != "users" {
 		return map[string]any{}, nil
 	}
 	var out map[string]any
@@ -161,7 +187,7 @@ func readLegacyJSON(path string) (map[string]any, error) {
 	return out, nil
 }
 func importUsers(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "users.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "users"))
 	if err != nil {
 		return err
 	}
@@ -216,7 +242,7 @@ func importUsers(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 			truncRunes(str(u, "nickname"), 64), truncRunes(str(u, "avatar"), 1024),
 			truncRunes(str(u, "bio"), 255), defaultStr(str(u, "profileTheme"), "aurora"),
 			defaultStr(str(u, "statusEmoji"), "🎧"), truncRunes(str(u, "statusText"), 255),
-			truncRunes(str(u, "statusCover"), 1024), truncRunes(str(u, "statusSong"), 255),
+			truncRunes(str(u, "statusCover"), 1024), truncRunes(str(u, "statusSong"), 1024),
 			truncRunes(str(u, "statusLyric"), 1024), truncRunes(str(u, "banner"), 1024),
 			truncRunes(str(u, "wallpaper"), 1024), listenID,
 			lastActive, hash, created, boolToInt(boolVal(u["historyPublic"])),
@@ -234,7 +260,7 @@ func importUsers(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 }
 
 func importSessions(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "sessions.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "sessions"))
 	if err != nil {
 		return err
 	}
@@ -272,10 +298,10 @@ func importLibraries(ctx context.Context, tx *sql.Tx, h *handler, dir string, st
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
+		if e.IsDir() || !legacyStoreFile(e.Name()) {
 			continue
 		}
-		uid := strings.TrimSuffix(e.Name(), ".php")
+		uid := legacyBaseName(e.Name())
 		doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
 		if err != nil {
 			return err
@@ -302,10 +328,10 @@ func importHistory(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
+		if e.IsDir() || !legacyStoreFile(e.Name()) {
 			continue
 		}
-		uid := strings.TrimSuffix(e.Name(), ".php")
+		uid := legacyBaseName(e.Name())
 		doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
 		if err != nil {
 			return err
@@ -358,7 +384,7 @@ func importHistory(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 }
 
 func importLikes(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "likes.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "likes"))
 	if err != nil {
 		return err
 	}
@@ -384,7 +410,7 @@ func importLikes(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 }
 
 func importVisits(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "visits.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "visits"))
 	if err != nil {
 		return err
 	}
@@ -420,7 +446,7 @@ func importVisits(ctx context.Context, tx *sql.Tx, dir string, stats map[string]
 }
 
 func importFriends(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "friends.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "friends"))
 	if err != nil {
 		return err
 	}
@@ -467,7 +493,7 @@ func importFriends(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 }
 
 func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "chats.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "chats"))
 	if err != nil {
 		return err
 	}
@@ -501,10 +527,10 @@ func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
+		if e.IsDir() || !legacyStoreFile(e.Name()) {
 			continue
 		}
-		cid := strings.TrimSuffix(e.Name(), ".php")
+		cid := legacyBaseName(e.Name())
 		doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
 		if err != nil {
 			return err
@@ -534,7 +560,7 @@ func importChats(ctx context.Context, tx *sql.Tx, dir string, stats map[string]i
 }
 
 func importInvites(ctx context.Context, tx *sql.Tx, dir string, stats map[string]int) error {
-	root, err := readLegacyJSON(filepath.Join(dir, "invites.php"))
+	root, err := readLegacyJSON(legacyStorePath(dir, "invites"))
 	if err != nil {
 		return err
 	}
@@ -581,10 +607,10 @@ func importCookies(ctx context.Context, tx *sql.Tx, dir string, stats map[string
 			return err
 		}
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".php") {
+			if e.IsDir() || !legacyStoreFile(e.Name()) {
 				continue
 			}
-			uid := strings.TrimSuffix(e.Name(), ".php")
+			uid := legacyBaseName(e.Name())
 			doc, err := readLegacyJSON(filepath.Join(base, e.Name()))
 			if err != nil {
 				return err

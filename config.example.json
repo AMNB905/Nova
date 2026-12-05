@@ -3,15 +3,15 @@
   "urlPrefixes": ["/Music"],
   "dataDir": "data",
   "mysqlDsn": "mysql:ammusic:CHANGE_ME@tcp(127.0.0.1:3306)/ammusic?parseTime=true&loc=UTC&charset=utf8mb4",
-  "mysqlMaxOpenConns": 8,
-  "mysqlMaxIdleConns": 2,
+  "mysqlMaxOpenConns": 4,
+  "mysqlMaxIdleConns": 1,
   "redisAddr": "127.0.0.1:6379",
   "redisPassword": "",
   "redisDb": 0,
-  "redisPoolSize": 8,
+  "redisPoolSize": 4,
   "memoryLimitMb": 768,
-  "maxConcurrentRequests": 32,
-  "maxConcurrentUploads": 2,
+  "maxConcurrentRequests": 16,
+  "maxConcurrentUploads": 1,
   "security": {
     "appId": "am",
     "keyring": {
@@ -36,8 +36,8 @@
     "adminToken": ""
   },
   "upstream": {
-    "maxIdlePerHost": 8,
-    "maxConnsPerHost": 16,
+    "maxIdlePerHost": 4,
+    "maxConnsPerHost": 8,
     "maxResponseBytes": 16777216
   },
   "qishui": {
@@ -45,7 +45,8 @@
     "signerToken": "CHANGE_ME",
     "deviceId": "CHANGE_ME",
     "streamToken": "CHANGE_ME",
-    "cacheDir": "data/qishui/cache"
+    "cacheDir": "data/qishui/cache",
+    "maxAudioBytes": 67108864
   },
   "bodian": {
     "credentialsFile": "data/bodian/credentials.json",

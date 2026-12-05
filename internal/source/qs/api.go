@@ -874,6 +874,12 @@ func (c *client) decodeAndCache(ctx context.Context, final, mainURL, auth string
 
 	dlCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
+	select {
+	case decodeSlots <- struct{}{}:
+		defer func() { <-decodeSlots }()
+	case <-dlCtx.Done():
+		return streamMeta{}, dlCtx.Err()
+	}
 	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, mainURL, nil)
 	if err != nil {
 		return streamMeta{}, fmt.Errorf("stream http %d", 0)
@@ -886,12 +892,25 @@ func (c *client) decodeAndCache(ctx context.Context, final, mainURL, auth string
 	if resp.StatusCode != http.StatusOK {
 		return streamMeta{}, fmt.Errorf("stream http %d", resp.StatusCode)
 	}
-	enc, err := io.ReadAll(resp.Body)
+	maxBytes := c.maxAudioBytes
+	if maxBytes <= 0 {
+		maxBytes = 64 << 20
+	}
+	if resp.ContentLength > maxBytes {
+		return streamMeta{}, fmt.Errorf("stream exceeds configured limit (%d bytes)", maxBytes)
+	}
+	enc, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return streamMeta{}, fmt.Errorf("stream http %d", 0)
 	}
+	if int64(len(enc)) > maxBytes {
+		return streamMeta{}, fmt.Errorf("stream exceeds configured limit (%d bytes)", maxBytes)
+	}
 
 	audio, err := qcDecryptAudio(enc, auth)
+	if err == nil && int64(len(audio)) > maxBytes {
+		return streamMeta{}, fmt.Errorf("decoded stream exceeds configured limit (%d bytes)", maxBytes)
+	}
 	if err != nil {
 		return streamMeta{}, err
 	}

@@ -79,12 +79,16 @@ func (h *handler) userSummary(u *userRow) map[string]any {
 		theme = "aurora"
 	}
 	return map[string]any{
-		"id":           u.uid,
-		"username":     u.username,
-		"nickname":     nickname,
-		"avatar":       u.avatar,
-		"statusEmoji":  emoji,
-		"statusText":   u.statusText,
+		"id":          u.uid,
+		"username":    u.username,
+		"nickname":    nickname,
+		"avatar":      u.avatar,
+		"statusEmoji": emoji,
+		"statusText":  u.statusText,
+		// 正在听也带上：好友列表要能直接画「正在听《歌名》」，不用再逐个人拉主页
+		"statusCover":  u.statusCover,
+		"statusSong":   u.statusSong,
+		"statusLyric":  u.statusLyric,
 		"profileTheme": theme,
 		"online":       h.isUserOnline(u),
 		"lastActiveAt": lastActiveISO(u),
@@ -304,6 +308,7 @@ func (h *handler) publicUser(ctx context.Context, u *userRow, viewer *userRow) (
 		"publicPlaylists": publicPlaylists,
 		"friendStatus":    h.friendStatus(ctx, viewerUID, uid),
 		"online":          h.isUserOnline(u),
+		"lastActiveAt":    lastActiveISO(u),
 		"historyPublic":   u.historyPublic,
 		"isLiked":         isLiked,
 	}

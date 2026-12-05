@@ -25,6 +25,9 @@ func TestSnapshotAggregatesRequestMetrics(t *testing.T) {
 	if snapshot.P95LatencyMS != 50 {
 		t.Fatalf("P95 = %.1f ms; want 50 ms", snapshot.P95LatencyMS)
 	}
+	if snapshot.ErrorRatePercent <= 0 || snapshot.ErrorsPerMinute <= 0 || snapshot.RequestsPerSecond <= 0 {
+		t.Fatalf("request rate metrics missing: rate=%.2f/s errors=%.2f/min percent=%.2f", snapshot.RequestsPerSecond, snapshot.ErrorsPerMinute, snapshot.ErrorRatePercent)
+	}
 	if len(snapshot.Routes) != 3 {
 		t.Fatalf("route aggregation count = %d, rows=%#v", len(snapshot.Routes), snapshot.Routes)
 	}

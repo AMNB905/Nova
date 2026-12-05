@@ -189,7 +189,8 @@ func (f *migrationFake) user(uid string) []driver.Value {
 	if f.users[uid] {
 		row[25] = int64(1)
 	}
-	row[26] = int64(0)
+	// 第 27 列是 last_active_at（NULL 表示从未上线）。
+	row[26] = nil
 	return row
 }
 func (f *migrationFake) handle(e testdb.Event) (testdb.Reply, error) {

@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -40,6 +41,8 @@ type handler struct {
 	db         *sql.DB
 	dataDir    string
 	routeTable map[string]http.HandlerFunc
+	// listenMu 串行化一起听房间的读改写（单进程 JSON 存储）。
+	listenMu sync.Mutex
 }
 
 // Register mounts the accounts API and its static file directories.
@@ -69,6 +72,14 @@ func Register(mux *http.ServeMux, d *deps.Deps) error {
 	mux.Handle("/Accounts/avatars/", http.StripPrefix("/Accounts/avatars/",
 		http.FileServer(http.Dir(filepath.Join(h.dataDir, "accounts", "avatars")))))
 	mux.Handle("/Accounts/voice/", http.StripPrefix("/Accounts/voice/",
+		http.FileServer(http.Dir(filepath.Join(h.dataDir, "accounts", "voice")))))
+
+	// 根路径别名：accounts.xiaorou.top 直接命中 /api.php、/avatars/*、/voice/*，
+	// 和旧的独立账户服务保持同一套 URL（隧道无需做路径重写）。
+	mux.HandleFunc("/api.php", h.serve)
+	mux.Handle("/avatars/", http.StripPrefix("/avatars/",
+		http.FileServer(http.Dir(filepath.Join(h.dataDir, "accounts", "avatars")))))
+	mux.Handle("/voice/", http.StripPrefix("/voice/",
 		http.FileServer(http.Dir(filepath.Join(h.dataDir, "accounts", "voice")))))
 	return nil
 }
@@ -154,6 +165,26 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"history-list":       h.handleHistoryList,
 		"history-public":     h.handleHistoryPublic,
 		"history-visibility": h.handleHistoryVisibility,
+
+		// 听歌成就（App 账户页 / 他人主页）
+		"profile-stats":        h.handleProfileStats,
+		"profile-stats-public": h.handleProfileStatsPublic,
+
+		// listen together（移植自 Node listen.js）
+		"listen-create":        h.listenCreate,
+		"listen-join":          h.listenJoin,
+		"listen-leave":         h.listenLeave,
+		"listen-state":         h.listenState,
+		"listen-chat":          h.listenChat,
+		"listen-push":          h.listenPush,
+		"listen-addsong":       h.listenAddSong,
+		"listen-removesong":    h.listenRemoveSong,
+		"listen-reorder":       h.listenReorder,
+		"listen-skip":          h.listenSkip,
+		"listen-forcefollow":   h.listenForceFollow,
+		"listen-invite":        h.listenInvite,
+		"listen-invite-handle": h.listenInviteHandle,
+		"listen-list":          h.listenList,
 
 		// account data plane
 		"account-delete":  h.handleAccountDelete,
@@ -393,7 +424,7 @@ const userSelectColumns = `uid, username, nickname, avatar, bio, profile_theme, 
 	status_text, status_cover, status_song, status_lyric, banner, wallpaper, listen_id,
 	password_hash, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s+00:00'), history_public,
 	netease_uid, netease_nickname, netease_avatar, qq_uin, qq_nickname, qq_avatar,
-	favorite_pinned_keys, favorite_custom_order, banned, COALESCE(FLOOR(UNIX_TIMESTAMP(last_active_at)), 0)`
+	favorite_pinned_keys, favorite_custom_order, banned, last_active_at`
 
 // userSelectColumnsU is userSelectColumns with every column qualified by the
 // users table alias "u" (for joins where uid would otherwise be ambiguous).
@@ -401,7 +432,7 @@ const userSelectColumnsU = `u.uid, u.username, u.nickname, u.avatar, u.bio, u.pr
 	u.status_text, u.status_cover, u.status_song, u.status_lyric, u.banner, u.wallpaper, u.listen_id,
 	u.password_hash, DATE_FORMAT(u.created_at, '%Y-%m-%dT%H:%i:%s+00:00'), u.history_public,
 	u.netease_uid, u.netease_nickname, u.netease_avatar, u.qq_uin, u.qq_nickname, u.qq_avatar,
-	u.favorite_pinned_keys, u.favorite_custom_order, u.banned, COALESCE(FLOOR(UNIX_TIMESTAMP(u.last_active_at)), 0)`
+	u.favorite_pinned_keys, u.favorite_custom_order, u.banned, u.last_active_at`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -411,13 +442,19 @@ func scanUser(row scanner) (*userRow, error) {
 	var u userRow
 	var pinned, custom sql.NullString
 	var historyPublic, banned int
+	// last_active_at 存的是 UTC；DSN 带 loc=UTC，交给驱动解析成 time.Time 再取 Unix，
+	// 避免 MySQL 会话时区（UTC+8）把 UNIX_TIMESTAMP() 算成早 8 小时、误判离线。
+	var lastActive sql.NullTime
 	err := row.Scan(&u.uid, &u.username, &u.nickname, &u.avatar, &u.bio, &u.profileTheme,
 		&u.statusEmoji, &u.statusText, &u.statusCover, &u.statusSong, &u.statusLyric,
 		&u.banner, &u.wallpaper, &u.listenID, &u.passwordHash, &u.createdAtISO,
 		&historyPublic, &u.neteaseUID, &u.neteaseNick, &u.neteaseAvatar,
-		&u.qqUIN, &u.qqNickname, &u.qqAvatar, &pinned, &custom, &banned, &u.lastActiveUnix)
+		&u.qqUIN, &u.qqNickname, &u.qqAvatar, &pinned, &custom, &banned, &lastActive)
 	if err != nil {
 		return nil, err
+	}
+	if lastActive.Valid {
+		u.lastActiveUnix = lastActive.Time.Unix()
 	}
 	u.historyPublic = historyPublic != 0
 	u.banned = banned != 0

@@ -41,11 +41,14 @@ import (
 const maxCachedBody = 8 << 20
 
 type App struct {
-	cfg      *config.Config
-	kv       cache.KV
-	db       *sql.DB
-	d        *deps.Deps
-	mux      *http.ServeMux
+	cfg *config.Config
+	kv  cache.KV
+	db  *sql.DB
+	d   *deps.Deps
+	mux *http.ServeMux
+	// accMux 只承载账户服务：accounts.xiaorou.top 以及 /Accounts/ 前缀的请求走它，
+	// 这样账户服务的根路径（/api.php、/avatars、/voice）不会和房间服务的同名路由打架。
+	accMux   *http.ServeMux
 	store    *cookie.Store
 	metrics  *monitor.Monitor
 	requests chan struct{}
@@ -98,11 +101,6 @@ func (a *App) routes(ctx context.Context) {
 		{"sy", sy.Register},
 		{"xk", xk.Register},
 		{"sv", sv.Register},
-		{"accounts", func(m *http.ServeMux, d *deps.Deps) {
-			if err := accounts.Register(m, d); err != nil {
-				slog.Error("module register failed", "module", "accounts", "err", err)
-			}
-		}},
 		{"rooms", func(m *http.ServeMux, d *deps.Deps) {
 			if err := rooms.Register(m, d); err != nil {
 				slog.Error("module register failed", "module", "rooms", "err", err)
@@ -123,6 +121,13 @@ func (a *App) routes(ctx context.Context) {
 		m.reg(a.mux, a.d)
 	}
 
+	// 账户服务独立挂一套 mux：根路径直出 /api.php、/avatars、/voice，
+	// 与旧账户服务的 URL 完全一致，隧道不用改路径。
+	a.accMux = http.NewServeMux()
+	if err := accounts.Register(a.accMux, a.d); err != nil {
+		slog.Error("module register failed", "module", "accounts", "err", err)
+	}
+
 	a.mux.Handle("/security/activate.php", a.d.Guard.ActivateHandler(a.cfg.Security))
 	a.static()
 }
@@ -141,9 +146,43 @@ func (a *App) static() {
 	a.mux.HandleFunc("/version.json", func(w http.ResponseWriter, r *http.Request) {
 		serveFile(w, r, filepath.Join(data, "version.json"), "application/json; charset=utf-8")
 	})
+	// 应用内更新的主路线：清单与安装包都放在自家服务器上，GitHub 只做兜底。
+	// 走自家 8300 直出，不再经过 GitHub 的 302 跳对象存储，也就没有「下到一半断流」。
+	a.mux.HandleFunc("/update.json", func(w http.ResponseWriter, r *http.Request) {
+		serveFile(w, r, filepath.Join(data, "update", "update.json"), "application/json; charset=utf-8")
+	})
+	a.mux.HandleFunc("/dl/", func(w http.ResponseWriter, r *http.Request) {
+		if !serveDownload(w, r, data) {
+			a.notFound(w, r)
+		}
+	})
 	for _, dir := range []string{"guide", "Musiccard"} {
 		a.mux.Handle("/"+dir+"/", http.StripPrefix("/"+dir+"/", http.FileServer(http.Dir(filepath.Join(data, dir)))))
 	}
+}
+
+// serveDownload 直出安装包：只认 data/dl 下的 .apk，路径里不许带分隔符，
+// 免得有人拿它当任意文件读取。http.ServeContent 会自己处理 Content-Length 与 Range。
+func serveDownload(w http.ResponseWriter, r *http.Request, dataDir string) bool {
+	name := strings.TrimPrefix(r.URL.Path, "/dl/")
+	if name == "" || strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") ||
+		!strings.HasSuffix(strings.ToLower(name), ".apk") {
+		return false
+	}
+	path := filepath.Join(dataDir, "dl", name)
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+	return true
 }
 
 func (a *App) notFound(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +213,15 @@ func (a *App) Handler() http.Handler {
 		defer a.release(path)
 		a.serve(rec, r)
 	})
+}
+
+// isAccountsHost 判断请求是否来自账户服务域名（accounts.xiaorou.top 等）。
+func isAccountsHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if i := strings.IndexByte(h, ':'); i >= 0 {
+		h = h[:i]
+	}
+	return h == "accounts.xiaorou.top" || strings.HasPrefix(h, "accounts.")
 }
 
 func isPerformanceRequest(r *http.Request) bool {
@@ -218,6 +266,14 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := a.stripPrefix(r.URL.Path)
+	// 账户服务分流：主机名 accounts.* 或 /Accounts/ 前缀都交给账户 mux。
+	if a.accMux != nil && (isAccountsHost(r.Host) || strings.HasPrefix(path, "/Accounts/")) {
+		ar := r.Clone(r.Context())
+		ar.URL.Path = path
+		ar.URL.RawPath = ""
+		a.accMux.ServeHTTP(w, ar)
+		return
+	}
 	if deniedPath(path) {
 		httpx.JSON(w, 403, map[string]any{"code": 403, "msg": "forbidden"})
 		return

@@ -38,6 +38,11 @@
   .perf-card { border:1px solid #e5e6eb; border-radius:8px; padding:10px; }
   .perf-card b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
   .perf-card span { font-size:12px; color:#4e5969; }
+  .perf-card.alert { border-color:#f53f3f; background:#fff1f0; }
+  .perf-card.alert b { color:#cf1322; }
+  .perf-health { min-height:20px; margin:4px 0 10px; font-weight:600; }
+  .perf-health.warn { color:#cf1322; }
+  .perf-health.ok { color:#16803c; }
   .perf-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
   .perf-chart { min-width:0; }
   canvas { display:block; width:100%; height:180px; }
@@ -48,6 +53,9 @@
   @media (prefers-color-scheme:dark) {
     body { background:#14161a; color:#e5e6eb; }
     section,.card,.perf-card { background:#1d2129; border-color:#353a45; }
+    .perf-card.alert { background:#3a2023; border-color:#a61d24; }
+    .perf-card.alert b,.perf-health.warn { color:#ff7875; }
+    .perf-health.ok { color:#73d13d; }
     input[type=text],input[type=password],input[type=number],textarea,select { background:#14161a; color:#e5e6eb; border-color:#4e5969; }
     pre { background:#14161a; border-color:#353a45; }
     th,td { border-color:#353a45; }
@@ -77,15 +85,21 @@
 
     <section id="performance" class="hidden">
       <div class="row"><div><h2>服务性能</h2><span class="muted" id="perfUpdated">等待采样</span></div><button class="ghost" id="perfRefresh">立即刷新</button></div>
+      <div class="perf-health" id="perfHealth" role="status">等待主机采样</div>
       <div class="perf-grid">
-        <div class="perf-card"><b id="perfCPU">—</b><span>进程 CPU（占机器总量）</span></div>
+        <div class="perf-card" id="perfHostCPUCard"><b id="perfHostCPU">—</b><span>主机 CPU 使用率</span></div>
+        <div class="perf-card" id="perfHostMemoryCard"><b id="perfHostMemory">—</b><span>主机内存使用</span></div>
+        <div class="perf-card"><b id="perfProcessMemory">—</b><span>服务进程工作集</span></div>
+        <div class="perf-card"><b id="perfCPU">—</b><span>Go 进程 CPU</span></div>
         <div class="perf-card"><b id="perfHeap">—</b><span>Go 堆内存</span></div>
+        <div class="perf-card"><b id="perfRate">—</b><span>最近一分钟请求/秒</span></div>
+        <div class="perf-card" id="perfErrorRateCard"><b id="perfErrorRate">—</b><span>最近一分钟 5xx 错误率</span></div>
         <div class="perf-card"><b id="perfGoroutines">—</b><span>Goroutine 数</span></div>
         <div class="perf-card"><b id="perfInFlight">—</b><span>处理中请求</span></div>
         <div class="perf-card"><b id="perfRequests">—</b><span>进程累计请求</span></div>
         <div class="perf-card"><b id="perfErrors">—</b><span>累计 5xx</span></div>
         <div class="perf-card"><b id="perfP95">—</b><span>最近采样 P95 延迟</span></div>
-        <div class="perf-card"><b id="perfGC">—</b><span>GC 次数</span></div>
+        <div class="perf-card"><b id="perfGC">—</b><span>GC 次数 · 最近暂停 <i id="perfGCPause">—</i> ms</span></div>
       </div>
       <div class="perf-charts">
         <section class="perf-chart"><h2>请求延迟 P95（毫秒）</h2><canvas id="perfLatencyChart" aria-label="P95 latency trend"></canvas></section>
@@ -200,6 +214,7 @@
   var perfTimer = 0;
   var perfHistory = [];
   var activeTab = "overview";
+  var perfWarnAt = 85;
   var $ = function (id) { return document.getElementById(id); };
   var state = $("state");
 
@@ -282,21 +297,44 @@
       body.appendChild(row);
     });
   }
+  function setPerfAlert(cardId, value, warnAt) {
+    var card = $(cardId);
+    card.classList.toggle("alert", Number.isFinite(value) && value >= warnAt);
+  }
   function refreshPerformance() {
     if (!token || activeTab !== "performance") { return; }
     $("perfRefresh").disabled = true;
     api("performance", { method: "GET" }).then(function (result) {
       if (result.code !== 0 || !result.metrics) { setState(result.message || "性能数据读取失败"); return; }
-      var m = result.metrics;
+      var m = result.metrics, host = m.host || {}, memory = m.memory || {};
+      var hostCPU = host.cpuPercent == null ? null : Number(host.cpuPercent);
+      var hostMem = host.memoryPercent == null ? null : Number(host.memoryPercent);
+      var errorRate = Number(m.errorRatePercent || 0);
+      $("perfHostCPU").textContent = hostCPU == null ? "采样中" : perfFmt(hostCPU, 1) + "%";
+      $("perfHostMemory").textContent = hostMem == null ? "不可用" : perfFmt(host.memoryUsedMb, 0) + " / " + perfFmt(host.memoryTotalMb, 0) + " MiB · " + perfFmt(hostMem, 1) + "%";
+      $("perfProcessMemory").textContent = host.available ? perfFmt(host.processMemoryMb, 1) + " MiB" : "不可用";
       $("perfCPU").textContent = m.cpuPercent == null ? "采样中" : perfFmt(m.cpuPercent, 1) + "%";
-      $("perfHeap").textContent = perfFmt(m.memory.heapAllocMb, 1) + " MiB";
-      $("perfGoroutines").textContent = perfFmt(m.memory.goroutines, 0);
+      $("perfHeap").textContent = perfFmt(memory.heapAllocMb, 1) + " MiB";
+      $("perfRate").textContent = perfFmt(m.requestsPerSecond, 2);
+      $("perfErrorRate").textContent = perfFmt(errorRate, 2) + "% · " + perfFmt(m.errorsPerMinute, 1) + "/分";
+      $("perfGoroutines").textContent = perfFmt(memory.goroutines, 0);
       $("perfInFlight").textContent = perfFmt(m.inFlight, 0);
       $("perfRequests").textContent = Number(m.requestCount || 0).toLocaleString();
       $("perfErrors").textContent = Number(m.serverErrorCount || 0).toLocaleString();
       $("perfP95").textContent = perfFmt(m.p95LatencyMs, 1) + " ms";
-      $("perfGC").textContent = Number(m.memory.numGc || 0).toLocaleString();
-      perfHistory.push({ latency: Number(m.p95LatencyMs || 0), heap: Number(m.memory.heapAllocMb || 0) });
+      $("perfGC").textContent = Number(memory.numGc || 0).toLocaleString();
+      $("perfGCPause").textContent = perfFmt(memory.lastGcPauseMs, 2);
+      setPerfAlert("perfHostCPUCard", hostCPU, perfWarnAt);
+      setPerfAlert("perfHostMemoryCard", hostMem, perfWarnAt);
+      setPerfAlert("perfErrorRateCard", errorRate, 5);
+      var warnings = [];
+      if (hostCPU != null && hostCPU >= perfWarnAt) { warnings.push("主机 CPU 偏高"); }
+      if (hostMem != null && hostMem >= perfWarnAt) { warnings.push("主机内存偏高"); }
+      if (errorRate >= 5) { warnings.push("5xx 错误率偏高"); }
+      var health = $("perfHealth");
+      health.className = "perf-health " + (warnings.length ? "warn" : "ok");
+      health.textContent = warnings.length ? "注意：" + warnings.join(" · ") : (host.available ? "运行正常 · Windows 主机指标已接入" : "运行正常 · 当前平台未提供主机指标");
+      perfHistory.push({ latency: Number(m.p95LatencyMs || 0), heap: Number(memory.heapAllocMb || 0) });
       if (perfHistory.length > 60) { perfHistory.shift(); }
       drawPerf($("perfLatencyChart"), perfHistory.map(function (x) { return x.latency; }), "#165dff", " ms");
       drawPerf($("perfMemoryChart"), perfHistory.map(function (x) { return x.heap; }), "#14a675", " MiB");

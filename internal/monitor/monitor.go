@@ -16,6 +16,8 @@ const (
 	samplesPerShard  = 256
 	maxRecentSamples = shardCount * samplesPerShard
 	recentWindow     = 5 * time.Minute
+	rateWindow       = time.Minute
+	rateBuckets      = 60
 	cpuMetricName    = "/cpu/classes/total:cpu-seconds"
 )
 
@@ -31,10 +33,17 @@ type sampleShard struct {
 	mu      sync.Mutex
 	samples [samplesPerShard]requestSample
 	next    int
+	rates   [rateBuckets]rateBucket
 }
 
 // Monitor is a bounded, process-local view of HTTP work. It stores only route
 // groups and a rolling sample window, never raw URLs, query strings, or bodies.
+type rateBucket struct {
+	second   int64
+	requests uint64
+	errors   uint64
+}
+
 type Monitor struct {
 	startedAt time.Time
 	requests  atomic.Uint64
@@ -46,16 +55,42 @@ type Monitor struct {
 	cpuMu      sync.Mutex
 	cpuAt      time.Time
 	cpuSeconds float64
+	hostMu     sync.Mutex
+	hostAt     time.Time
+	hostIdle   uint64
+	hostKernel uint64
+	hostUser   uint64
 }
 
 type MemoryStats struct {
-	HeapAllocMB  float64 `json:"heapAllocMb"`
-	HeapInuseMB  float64 `json:"heapInuseMb"`
-	HeapSysMB    float64 `json:"heapSysMb"`
-	SysMB        float64 `json:"sysMb"`
-	TotalAllocMB float64 `json:"totalAllocMb"`
-	NumGC        uint32  `json:"numGc"`
-	Goroutines   int     `json:"goroutines"`
+	HeapAllocMB   float64 `json:"heapAllocMb"`
+	HeapInuseMB   float64 `json:"heapInuseMb"`
+	HeapSysMB     float64 `json:"heapSysMb"`
+	SysMB         float64 `json:"sysMb"`
+	TotalAllocMB  float64 `json:"totalAllocMb"`
+	LastGCPauseMS float64 `json:"lastGcPauseMs"`
+	NumGC         uint32  `json:"numGc"`
+	Goroutines    int     `json:"goroutines"`
+}
+
+type HostStats struct {
+	Available       bool     `json:"available"`
+	CPUPercent      *float64 `json:"cpuPercent"`
+	MemoryTotalMB   float64  `json:"memoryTotalMb"`
+	MemoryUsedMB    float64  `json:"memoryUsedMb"`
+	MemoryPercent   *float64 `json:"memoryPercent"`
+	ProcessMemoryMB float64  `json:"processMemoryMb"`
+}
+
+type hostSample struct {
+	available     bool
+	cpuAvailable  bool
+	cpuIdle       uint64
+	cpuKernel     uint64
+	cpuUser       uint64
+	memoryTotal   uint64
+	memoryUsed    uint64
+	processMemory uint64
 }
 
 type RouteStat struct {
@@ -74,6 +109,9 @@ type Snapshot struct {
 	RequestCount        uint64      `json:"requestCount"`
 	ServerErrorCount    uint64      `json:"serverErrorCount"`
 	InFlight            int64       `json:"inFlight"`
+	RequestsPerSecond   float64     `json:"requestsPerSecond"`
+	ErrorsPerMinute     float64     `json:"errorsPerMinute"`
+	ErrorRatePercent    float64     `json:"errorRatePercent"`
 	SampledRequestCount int         `json:"sampledRequestCount"`
 	ClientErrorCount    int         `json:"clientErrorCount"`
 	RecentServerErrors  int         `json:"recentServerErrors"`
@@ -82,6 +120,7 @@ type Snapshot struct {
 	P95LatencyMS        float64     `json:"p95LatencyMs"`
 	P99LatencyMS        float64     `json:"p99LatencyMs"`
 	CPUPercent          *float64    `json:"cpuPercent"`
+	Host                HostStats   `json:"host"`
 	Memory              MemoryStats `json:"memory"`
 	Routes              []RouteStat `json:"routes"`
 }
@@ -117,11 +156,12 @@ func (m *Monitor) Observe(method, path string, status int, latency time.Duration
 	if status >= 500 {
 		m.serverErr.Add(1)
 	}
+	now := time.Now()
 	if latency < 0 {
 		latency = 0
 	}
 	sample := requestSample{
-		at:      time.Now(),
+		at:      now,
 		method:  methodGroup(method),
 		route:   routeGroup(path),
 		status:  status,
@@ -132,7 +172,53 @@ func (m *Monitor) Observe(method, path string, status int, latency time.Duration
 	shard.mu.Lock()
 	shard.samples[shard.next] = sample
 	shard.next = (shard.next + 1) % samplesPerShard
+	m.recordRateLocked(shard, status, now)
 	shard.mu.Unlock()
+}
+
+func (m *Monitor) recordRateLocked(shard *sampleShard, status int, now time.Time) {
+	second := now.Unix()
+	index := second % rateBuckets
+	if index < 0 {
+		index += rateBuckets
+	}
+	bucket := &shard.rates[index]
+	if bucket.second != second {
+		*bucket = rateBucket{second: second}
+	}
+	bucket.requests++
+	if status >= 500 {
+		bucket.errors++
+	}
+}
+
+func (m *Monitor) rateStats(now time.Time) (float64, float64, float64) {
+	if m == nil {
+		return 0, 0, 0
+	}
+	cutoff := now.Unix() - int64(rateWindow/time.Second)
+	var requests, errors uint64
+	for i := range m.shards {
+		shard := &m.shards[i]
+		shard.mu.Lock()
+		for _, bucket := range shard.rates {
+			if bucket.second > cutoff && bucket.second <= now.Unix() {
+				requests += bucket.requests
+				errors += bucket.errors
+			}
+		}
+		shard.mu.Unlock()
+	}
+	if requests == 0 {
+		return 0, 0, 0
+	}
+	windowSeconds := now.Sub(m.startedAt).Seconds()
+	if windowSeconds < 1 {
+		windowSeconds = 1
+	} else if windowSeconds > rateWindow.Seconds() {
+		windowSeconds = rateWindow.Seconds()
+	}
+	return float64(requests) / windowSeconds, float64(errors) / windowSeconds * 60, float64(errors) / float64(requests) * 100
 }
 
 func (m *Monitor) Snapshot() Snapshot {
@@ -184,17 +270,20 @@ func (m *Monitor) Snapshot() Snapshot {
 		ClientErrorCount:    clientErrors,
 		RecentServerErrors:  serverErrors,
 		Memory: MemoryStats{
-			HeapAllocMB:  bytesToMB(memory.HeapAlloc),
-			HeapInuseMB:  bytesToMB(memory.HeapInuse),
-			HeapSysMB:    bytesToMB(memory.HeapSys),
-			SysMB:        bytesToMB(memory.Sys),
-			TotalAllocMB: bytesToMB(memory.TotalAlloc),
-			NumGC:        memory.NumGC,
-			Goroutines:   runtime.NumGoroutine(),
+			HeapAllocMB:   bytesToMB(memory.HeapAlloc),
+			HeapInuseMB:   bytesToMB(memory.HeapInuse),
+			HeapSysMB:     bytesToMB(memory.HeapSys),
+			SysMB:         bytesToMB(memory.Sys),
+			TotalAllocMB:  bytesToMB(memory.TotalAlloc),
+			LastGCPauseMS: lastGCPauseMS(&memory),
+			NumGC:         memory.NumGC,
+			Goroutines:    runtime.NumGoroutine(),
 		},
 		Routes: make([]RouteStat, 0, len(routes)),
 	}
 	if m != nil {
+		out.Host = m.hostStats(now)
+		out.RequestsPerSecond, out.ErrorsPerMinute, out.ErrorRatePercent = m.rateStats(now)
 		out.StartedAt = m.startedAt.Format(time.RFC3339)
 		out.UptimeSeconds = int64(now.Sub(m.startedAt).Seconds())
 		if out.UptimeSeconds < 0 {
@@ -234,6 +323,55 @@ func (m *Monitor) Snapshot() Snapshot {
 		out.Routes = out.Routes[:12]
 	}
 	return out
+}
+
+func (m *Monitor) hostStats(now time.Time) HostStats {
+	if m == nil {
+		return HostStats{}
+	}
+	sample := readHostSample()
+	out := HostStats{Available: sample.available, ProcessMemoryMB: bytesToMB(sample.processMemory)}
+	if sample.memoryTotal > 0 {
+		out.MemoryTotalMB = bytesToMB(sample.memoryTotal)
+		out.MemoryUsedMB = bytesToMB(sample.memoryUsed)
+		percent := float64(sample.memoryUsed) / float64(sample.memoryTotal) * 100
+		out.MemoryPercent = &percent
+	}
+	if !sample.cpuAvailable {
+		return out
+	}
+	m.hostMu.Lock()
+	previousAt, previousIdle, previousKernel, previousUser := m.hostAt, m.hostIdle, m.hostKernel, m.hostUser
+	m.hostAt, m.hostIdle, m.hostKernel, m.hostUser = now, sample.cpuIdle, sample.cpuKernel, sample.cpuUser
+	m.hostMu.Unlock()
+	if previousAt.IsZero() || !now.After(previousAt) || sample.cpuIdle < previousIdle || sample.cpuKernel < previousKernel || sample.cpuUser < previousUser {
+		return out
+	}
+	idleDelta := sample.cpuIdle - previousIdle
+	kernelDelta := sample.cpuKernel - previousKernel
+	userDelta := sample.cpuUser - previousUser
+	total := kernelDelta + userDelta
+	if total > 0 {
+		if idleDelta > total {
+			idleDelta = total
+		}
+		percent := float64(total-idleDelta) / float64(total) * 100
+		if percent < 0 {
+			percent = 0
+		} else if percent > 100 {
+			percent = 100
+		}
+		out.CPUPercent = &percent
+	}
+	return out
+}
+
+func lastGCPauseMS(memory *runtime.MemStats) float64 {
+	if memory.NumGC == 0 {
+		return 0
+	}
+	index := (memory.NumGC - 1) % uint32(len(memory.PauseNs))
+	return float64(memory.PauseNs[index]) / float64(time.Millisecond)
 }
 
 func (m *Monitor) cpuPercent(now time.Time) *float64 {

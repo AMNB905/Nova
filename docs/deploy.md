@@ -72,7 +72,13 @@ level=INFO msg="ammusic starting" version=20261205-0306-bbfbd5a
 
 管理界面可以维护全局音源凭据。管理员读取原始 Cookie/Token 时应确保使用 HTTPS 管理连接，并限制后台访问来源；备份文件也可能包含个人资料和播放历史，应按敏感数据管理。
 
-## 6. 后台入口
+## 6. 2 核 2 GB Windows 主机建议
+
+默认参数按小规格主机设置：Go 软内存目标 768 MiB、并发请求 16、上传并发 1、MySQL 连接池 4/1、Redis 池 4、每上游主机连接 8（空闲 4）。这些值可以在私有 `config.json` 中覆盖。汽水整曲下载默认限制 64 MiB，并且同时只允许一个未缓存音频下载/解密；超限可通过 `qishui.maxAudioBytes` 或 `QISHUI_MAX_AUDIO_BYTES` 调整（最大 256 MiB）。
+
+先在 `/System/admin.php#performance` 观察主机 CPU、物理内存、进程工作集、Go 堆、请求速率、错误率和 P95。CPU 或内存持续超过 85% 时，优先降低 `maxConcurrentRequests`、上游连接数和音频大小；不要单看瞬时值调整。性能采样仅在管理页的性能标签打开时每 10 秒查询一次。
+
+## 7. 后台入口
 
 | 面板 | 路径 |
 | --- | --- |

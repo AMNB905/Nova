@@ -18,6 +18,12 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("accounts schema: %w", err)
 		}
 	}
+	// status_song 存的是客户端推上来的一整段曲目 JSON（远超 255 字节），
+	// 老库按 VARCHAR(255) 建过表，这里统一放宽；重复执行是幂等的。
+	if _, err := db.ExecContext(ctx,
+		`ALTER TABLE users MODIFY COLUMN status_song VARCHAR(1024) NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("accounts schema: widen status_song: %w", err)
+	}
 	return nil
 }
 
