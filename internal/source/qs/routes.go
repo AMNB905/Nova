@@ -10,8 +10,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"ammusic/internal/httpx"
+)
+
+// feed 拼页参数：上游一次 6 首，最多并行 8 批（48 首），够 60 首上限用一半多。
+const (
+	feedPageSize = 6
+	maxFeedPages = 8
 )
 
 var rangeRe = regexp.MustCompile(`(?i)bytes=(\d*)-(\d*)`)
@@ -90,12 +97,79 @@ func (c *client) handleFeed(w http.ResponseWriter, r *http.Request) {
 	if session < 1 {
 		session = 1
 	}
-	res, err := c.feed(r.Context(), played, session)
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+
+	// 上游 feed/song-tab 一次只给 6 首，而且 session 决定是哪一批。
+	// 这里按客户端要的条数并行取多批（session、session+1…）拼一页，
+	// 客户端拿 next_session 接着取，避免自己 +1 造成大面积重叠。
+	n := 30
+	if raw := r.URL.Query().Get("n"); raw != "" {
+		n = phpInt(raw)
+	}
+	if n <= 0 {
+		n = 30
+	}
+	if n > 60 {
+		n = 60
+	}
+	pages := (n + feedPageSize - 1) / feedPageSize
+	if pages < 1 {
+		pages = 1
+	}
+	if pages > maxFeedPages {
+		pages = maxFeedPages
+	}
+
+	type pageOut struct {
+		res feedResult
+		err error
+	}
+	outs := make([]pageOut, pages)
+	var wg sync.WaitGroup
+	for i := 0; i < pages; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			res, err := c.feed(r.Context(), played, session+i)
+			outs[i] = pageOut{res: res, err: err}
+		}(i)
+	}
+	wg.Wait()
+
+	tracks := make([]trackItem, 0, n)
+	seen := make(map[string]struct{}, n)
+	hasMore := false
+	var firstErr error
+	for _, o := range outs {
+		if o.err != nil {
+			if firstErr == nil {
+				firstErr = o.err
+			}
+			continue
+		}
+		if o.res.HasMore {
+			hasMore = true
+		}
+		for _, t := range o.res.Tracks {
+			if _, dup := seen[t.ID]; dup {
+				continue
+			}
+			seen[t.ID] = struct{}{}
+			tracks = append(tracks, t)
+		}
+	}
+	// 一批都取不到才报错；部分失败就用拿到的这些，别让整页变错误页
+	if len(tracks) == 0 && firstErr != nil {
+		httpx.Fail(w, http.StatusInternalServerError, firstErr.Error())
 		return
 	}
-	httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: res})
+	if len(tracks) > n {
+		tracks = tracks[:n]
+	}
+	httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: feedResult{
+		Tracks:      tracks,
+		HasMore:     hasMore,
+		NextSession: session + pages,
+	}})
 }
 
 func (c *client) handleStreamInfo(w http.ResponseWriter, r *http.Request) {

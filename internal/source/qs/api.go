@@ -183,6 +183,8 @@ type trackItem struct {
 type feedResult struct {
 	Tracks  []trackItem `json:"tracks"`
 	HasMore bool        `json:"has_more"`
+	// NextSession 是下一页该用的 session（上游一次只给 6 首，多批拼页后要告诉客户端接着从哪取）
+	NextSession int `json:"next_session,omitempty"`
 }
 
 type lyricResult struct {
