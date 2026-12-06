@@ -235,6 +235,14 @@ func (c *client) handleLyric(w http.ResponseWriter, r *http.Request) {
 	}
 	ly, err := c.lyric(r.Context(), id)
 	if err != nil {
+		// 没有歌词是正常业务分支（纯音乐/未上架歌词）：给 200 空词，
+		// App 端按「暂无歌词」处理，也不再在网关日志里留成对的 500。
+		if strings.Contains(err.Error(), "no lyric") {
+			httpx.JSON(w, http.StatusOK, httpx.Envelope{Code: 200, Data: lyricResult{
+				Type: "none",
+			}})
+			return
+		}
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
