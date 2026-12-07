@@ -156,7 +156,7 @@ func (a *App) static() {
 			a.notFound(w, r)
 		}
 	})
-	for _, dir := range []string{"guide", "Musiccard"} {
+	for _, dir := range []string{"guide", "Musiccard", "releases"} {
 		a.mux.Handle("/"+dir+"/", http.StripPrefix("/"+dir+"/", http.FileServer(http.Dir(filepath.Join(data, dir)))))
 	}
 }
