@@ -3,7 +3,9 @@ package ops
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
@@ -17,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,9 +30,18 @@ import (
 const (
 	maxAPIConnections = 32
 	maxAPIBody        = 1024
+	// maxUpload bounds an uploaded release executable before it is signed.
+	maxUpload = 128 << 20
+
+	tokenWindow   = 300 * time.Second
+	nonceLifespan = 600
 )
 
-var apiOperationID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var (
+	apiOperationID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	apiNonce       = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	apiHex64       = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
 type apiController interface {
 	status() any
@@ -41,6 +53,12 @@ func startAPI(ctx context.Context, cfg Config, controller *controller) (closeAPI
 	if cfg.Address == "" {
 		return func() {}, nil, nil
 	}
+	// Token mode is the public "deploy from anywhere" entrypoint: plain HTTP on
+	// loopback for a trusted reverse proxy, every request HMAC-authenticated.
+	if cfg.Token != "" {
+		return startTokenAPI(ctx, cfg, controller)
+	}
+	// Otherwise the management listener stays the mTLS-only control plane.
 	srv, err := newAPIServer(ctx, cfg, controller)
 	if err != nil {
 		return nil, nil, err
@@ -49,7 +67,7 @@ func startAPI(ctx context.Context, cfg Config, controller *controller) (closeAPI
 	if err != nil {
 		return nil, nil, fmt.Errorf("listen on management address: %w", err)
 	}
-	closeAPI, serveErr = serveAPI(ctx, srv, ln)
+	closeAPI, serveErr = serveAPI(ctx, srv, ln, true)
 	return closeAPI, serveErr, nil
 }
 
@@ -71,7 +89,7 @@ func newAPIServer(ctx context.Context, cfg Config, controller apiController) (*h
 	protocols.SetHTTP1(true)
 	return &http.Server{
 		BaseContext: func(net.Listener) context.Context { return ctx },
-		Handler:     apiHandler{controller},
+		Handler:     &apiHandler{controller: controller, signingKeyFile: cfg.SigningKeyFile, releaseDir: cfg.ReleaseDir},
 		Protocols:   protocols,
 		TLSConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
@@ -83,6 +101,35 @@ func newAPIServer(ctx context.Context, cfg Config, controller apiController) (*h
 		IdleTimeout:       15 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 	}, nil
+}
+
+func startTokenAPI(ctx context.Context, cfg Config, controller apiController) (func(), <-chan error, error) {
+	if len(cfg.Token) < 32 {
+		return nil, nil, errors.New("management token must be at least 32 characters")
+	}
+	ln, err := net.Listen("tcp", cfg.Address)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listen on management address: %w", err)
+	}
+	srv := &http.Server{
+		BaseContext: func(net.Listener) context.Context { return ctx },
+		Handler: &apiHandler{
+			controller:     controller,
+			token:          []byte(cfg.Token),
+			nonces:         newNonceStore(),
+			signingKeyFile: cfg.SigningKeyFile,
+			releaseDir:     cfg.ReleaseDir,
+		},
+		// The upload endpoint streams a multi-megabyte executable, so the read
+		// budget must cover it. Writes stay small.
+		ReadHeaderTimeout: 3 * time.Second,
+		ReadTimeout:       5 * time.Minute,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    8 << 10,
+	}
+	closeAPI, serveErr := serveAPI(ctx, srv, ln, false)
+	return closeAPI, serveErr, nil
 }
 
 func apiClientCAs(path string) (*x509.CertPool, error) {
@@ -108,7 +155,7 @@ func apiClientCAs(path string) (*x509.CertPool, error) {
 	}
 }
 
-func serveAPI(ctx context.Context, srv *http.Server, ln net.Listener) (func(), <-chan error) {
+func serveAPI(ctx context.Context, srv *http.Server, ln net.Listener, tls bool) (func(), <-chan error) {
 	done := make(chan error, 1)
 	closeServer := sync.OnceFunc(func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -121,7 +168,13 @@ func serveAPI(ctx context.Context, srv *http.Server, ln net.Listener) (func(), <
 	go func() {
 		defer close(done)
 		defer stopWatch()
-		err := srv.ServeTLS(&apiListener{ln, make(chan struct{}, maxAPIConnections)}, "", "")
+		listener := &apiListener{ln, make(chan struct{}, maxAPIConnections)}
+		var err error
+		if tls {
+			err = srv.ServeTLS(listener, "", "")
+		} else {
+			err = srv.Serve(listener)
+		}
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			done <- err
 		}
@@ -160,17 +213,121 @@ func (c *apiConn) Close() error {
 	return err
 }
 
-type apiHandler struct{ controller apiController }
+// nonceStore rejects replayed X-Ops-Nonce values within their validity window.
+type nonceStore struct {
+	mu   sync.Mutex
+	seen map[string]int64
+}
 
-func (h apiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func newNonceStore() *nonceStore { return &nonceStore{seen: make(map[string]int64)} }
+
+func (s *nonceStore) check(nonce string, now int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if exp, ok := s.seen[nonce]; ok && exp > now {
+		return false
+	}
+	if len(s.seen) > 8192 {
+		for k, v := range s.seen {
+			if v <= now {
+				delete(s.seen, k)
+			}
+		}
+	}
+	s.seen[nonce] = now + nonceLifespan
+	return true
+}
+
+type apiHandler struct {
+	controller apiController
+
+	// token mode (public HMAC API). token==nil means mTLS mode.
+	token  []byte
+	nonces *nonceStore
+
+	signingKeyFile, releaseDir string
+	uploadMu                   sync.Mutex
+}
+
+func (h *apiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
-		apiError(w, http.StatusUnauthorized, "verified client certificate required")
+	actor, ok := h.authenticate(w, r)
+	if !ok {
 		return
 	}
-	fingerprint := sha256.Sum256(r.TLS.VerifiedChains[0][0].Raw)
-	actor := hex.EncodeToString(fingerprint[:])
+	h.route(w, r, actor)
+}
+
+func (h *apiHandler) authenticate(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if h.token == nil {
+		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
+			apiError(w, http.StatusUnauthorized, "verified client certificate required")
+			return "", false
+		}
+		fingerprint := sha256.Sum256(r.TLS.VerifiedChains[0][0].Raw)
+		return hex.EncodeToString(fingerprint[:]), true
+	}
+	return h.verifyToken(w, r)
+}
+
+// verifyToken authenticates a token-mode request and, for non-upload bodies,
+// swaps r.Body with a buffered copy so the router can read it again.
+func (h *apiHandler) verifyToken(w http.ResponseWriter, r *http.Request) (string, bool) {
+	tsRaw := r.Header.Get("X-Ops-Timestamp")
+	nonce := r.Header.Get("X-Ops-Nonce")
+	sigRaw := r.Header.Get("X-Ops-Signature")
+	if tsRaw == "" || !apiNonce.MatchString(nonce) || !apiHex64.MatchString(sigRaw) {
+		apiError(w, http.StatusUnauthorized, "missing or invalid X-Ops-* signature headers")
+		return "", false
+	}
+	ts, err := strconv.ParseInt(tsRaw, 10, 64)
+	if err != nil {
+		apiError(w, http.StatusUnauthorized, "invalid X-Ops-Timestamp")
+		return "", false
+	}
+	now := time.Now().Unix()
+	if diff := now - ts; diff > int64(tokenWindow.Seconds()) || diff < -int64(tokenWindow.Seconds()) {
+		apiError(w, http.StatusUnauthorized, "X-Ops-Timestamp outside allowed window")
+		return "", false
+	}
+	if !h.nonces.check(nonce, now) {
+		apiError(w, http.StatusUnauthorized, "replayed X-Ops-Nonce")
+		return "", false
+	}
+
+	var bodyHash string
+	isUpload := r.Method == http.MethodPost && r.URL.Path == "/v1/release"
+	if isUpload {
+		bodyHash = r.Header.Get("X-Ops-Content-SHA256")
+		if !apiHex64.MatchString(bodyHash) {
+			apiError(w, http.StatusUnauthorized, "X-Ops-Content-SHA256 required for uploads")
+			return "", false
+		}
+	} else {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
+		if err != nil {
+			apiError(w, http.StatusRequestEntityTooLarge, "request body exceeds 1024 bytes")
+			return "", false
+		}
+		sum := sha256.Sum256(body)
+		bodyHash = hex.EncodeToString(sum[:])
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+
+	canonical := strings.Join([]string{r.Method, r.URL.Path, tsRaw, nonce, bodyHash}, "\n")
+	mac := hmac.New(sha256.New, h.token)
+	_, _ = mac.Write([]byte(canonical))
+	want := mac.Sum(nil)
+	got, err := hex.DecodeString(sigRaw)
+	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 {
+		apiError(w, http.StatusUnauthorized, "invalid signature")
+		return "", false
+	}
+	return "operator", true
+}
+
+func (h *apiHandler) route(w http.ResponseWriter, r *http.Request, actor string) {
 	path := r.URL.Path
 	if r.URL.EscapedPath() != path || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		apiError(w, http.StatusBadRequest, "expected an exact API path without query parameters")
@@ -202,6 +359,8 @@ func (h apiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		apiJSON(w, http.StatusOK, op)
+	case path == "/v1/release":
+		h.handleRelease(w, r)
 	case path == "/v1/restart", path == "/v1/deploy", path == "/v1/rollback":
 		if !apiMethod(w, r, http.MethodPost) {
 			return
@@ -225,6 +384,56 @@ func (h apiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		apiError(w, http.StatusNotFound, "unknown endpoint")
 	}
+}
+
+// handleRelease signs an uploaded Windows/amd64 executable into ReleaseDir/version,
+// where it is served over /releases/ and can then be fetched by deploy.
+func (h *apiHandler) handleRelease(w http.ResponseWriter, r *http.Request) {
+	if !apiMethod(w, r, http.MethodPost) {
+		return
+	}
+	version := r.Header.Get("X-Version")
+	if !release.ValidVersion(version) {
+		apiError(w, http.StatusBadRequest, "invalid X-Version")
+		return
+	}
+	if h.signingKeyFile == "" || h.releaseDir == "" {
+		apiError(w, http.StatusServiceUnavailable, "release signing key and directory are not configured")
+		return
+	}
+	tmp, err := os.CreateTemp("", "release-upload-*")
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot stage upload")
+		return
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	defer tmp.Close()
+	n, err := io.Copy(tmp, http.MaxBytesReader(w, r.Body, maxUpload+1))
+	if err != nil {
+		apiError(w, http.StatusBadRequest, "could not read upload body")
+		return
+	}
+	if n > maxUpload {
+		apiError(w, http.StatusRequestEntityTooLarge, "upload exceeds 128 MB")
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot flush upload")
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot finalize upload")
+		return
+	}
+	h.uploadMu.Lock()
+	err = release.Sign(h.signingKeyFile, h.releaseDir, version, tmpPath)
+	h.uploadMu.Unlock()
+	if err != nil {
+		apiError(w, http.StatusBadRequest, "release rejected: "+err.Error())
+		return
+	}
+	apiJSON(w, http.StatusOK, map[string]string{"version": version, "status": "published"})
 }
 
 func apiMethod(w http.ResponseWriter, r *http.Request, want string) bool {

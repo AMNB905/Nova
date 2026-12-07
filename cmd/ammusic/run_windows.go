@@ -60,7 +60,7 @@ func run(ctx context.Context, o options, reply *os.File) error {
 		return err
 	}
 	m := cfg.Management
-	for _, p := range []*string{&m.CertFile, &m.KeyFile, &m.ClientCAFile, &m.PublicKeyFile} {
+	for _, p := range []*string{&m.CertFile, &m.KeyFile, &m.ClientCAFile, &m.PublicKeyFile, &m.SigningKeyFile, &m.ReleaseDir} {
 		if *p != "" && !filepath.IsAbs(*p) {
 			*p = filepath.Join(root, *p)
 		}
@@ -70,7 +70,9 @@ func run(ctx context.Context, o options, reply *os.File) error {
 	return ops.Run(ctx, ops.Config{
 		Root: root, Bootstrap: exe, Version: version, Address: m.Address,
 		CertFile: m.CertFile, KeyFile: m.KeyFile, ClientCAFile: m.ClientCAFile,
-		ReleaseURL: m.ReleaseURL, PublicKeyFile: m.PublicKeyFile, Dependencies: deps,
+		ReleaseURL: m.ReleaseURL, PublicKeyFile: m.PublicKeyFile,
+		Token: m.Token, SigningKeyFile: m.SigningKeyFile, ReleaseDir: m.ReleaseDir,
+		Dependencies: deps,
 		DependencyStatus: boot.ServiceStatus(cfg.WindowsServices),
 	}, w)
 }

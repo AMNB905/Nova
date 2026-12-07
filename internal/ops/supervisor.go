@@ -21,6 +21,7 @@ type Config struct {
 	Root, Bootstrap, Version                 string
 	Address, CertFile, KeyFile, ClientCAFile string
 	ReleaseURL, PublicKeyFile                string
+	Token, SigningKeyFile, ReleaseDir        string
 	Dependencies                             map[string]string
 	DependencyStatus                         func(context.Context) map[string]string
 }

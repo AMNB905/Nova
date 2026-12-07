@@ -6,7 +6,10 @@
     "keyFile": "",
     "clientCAFile": "",
     "releaseURL": "",
-    "publicKeyFile": ""
+    "publicKeyFile": "",
+    "token": "",
+    "signingKeyFile": "",
+    "releaseDir": ""
   },
   "windowsServices": [],
   "urlPrefixes": ["/Music"],

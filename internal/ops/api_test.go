@@ -131,7 +131,7 @@ func TestAPIHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop, done := serveAPI(t.Context(), srv, ln)
+	stop, done := serveAPI(t.Context(), srv, ln, true)
 	t.Cleanup(func() {
 		stop()
 		if err := <-done; err != nil {

@@ -79,6 +79,18 @@ type ManagementConfig struct {
 	ClientCAFile  string `json:"clientCAFile"`
 	ReleaseURL    string `json:"releaseURL"`
 	PublicKeyFile string `json:"publicKeyFile"`
+
+	// Token enables the public HMAC-authenticated management API. When set,
+	// the management listener is plain HTTP for a local reverse proxy and all
+	// endpoints require an X-Ops-Signature over the request. This is the
+	// "deploy from anywhere" mode; keep the token a strong random secret.
+	Token string `json:"token"`
+
+	// SigningKeyFile is the Ed25519 private key used to sign uploaded release
+	// bundles. ReleaseDir is where those signed bundles are published; it is
+	// also served over /releases/ so deploy can fetch them back.
+	SigningKeyFile string `json:"signingKeyFile"`
+	ReleaseDir     string `json:"releaseDir"`
 }
 
 type SecurityConfig struct {
