@@ -5,6 +5,7 @@
 package bd
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"ammusic/internal/cache"
 	"ammusic/internal/config"
 	"ammusic/internal/deps"
 	"ammusic/internal/httpx"
@@ -36,6 +38,7 @@ var rootEndpoints = []string{
 
 type service struct {
 	up        *upstream.Client
+	kv        cache.KV
 	base      string
 	creds     *credStore
 	ad        *adCache
@@ -74,6 +77,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 
 	s := &service{
 		up:        up,
+		kv:        d.KV,
 		base:      base,
 		creds:     newCredStore(credFile),
 		ad:        newAdCache(),
@@ -136,12 +140,14 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 			httpx.Fail(w, 400, "缺少 keyword")
 			return
 		}
-		res, err := bp.searchSongs(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 20))
-		if err != nil {
-			failErr(w, err)
-			return
-		}
-		httpx.OK200(w, res)
+		s.serveResult(w, r, "search", creds, func(ctx context.Context, out http.ResponseWriter) {
+			res, err := bp.searchSongs(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 20))
+			if err != nil {
+				failErr(out, err)
+				return
+			}
+			httpx.OK200(out, res)
+		})
 		return
 	}
 	if p == "/api/artist" {
@@ -150,12 +156,14 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 			httpx.Fail(w, 400, "缺少 keyword")
 			return
 		}
-		res, err := bp.searchArtists(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 10))
-		if err != nil {
-			failErr(w, err)
-			return
-		}
-		httpx.OK200(w, res)
+		s.serveResult(w, r, "artist", creds, func(ctx context.Context, out http.ResponseWriter) {
+			res, err := bp.searchArtists(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 10))
+			if err != nil {
+				failErr(out, err)
+				return
+			}
+			httpx.OK200(out, res)
+		})
 		return
 	}
 	if p == "/api/album" {
@@ -164,12 +172,14 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 			httpx.Fail(w, 400, "缺少 keyword")
 			return
 		}
-		res, err := bp.searchAlbums(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 10))
-		if err != nil {
-			failErr(w, err)
-			return
-		}
-		httpx.OK200(w, res)
+		s.serveResult(w, r, "album", creds, func(ctx context.Context, out http.ResponseWriter) {
+			res, err := bp.searchAlbums(ctx, kw, numParam(r, "page", 1), numParam(r, "size", 10))
+			if err != nil {
+				failErr(out, err)
+				return
+			}
+			httpx.OK200(out, res)
+		})
 		return
 	}
 
@@ -219,16 +229,18 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 		}
 		httpx.OK200(w, res)
 	case "/api/lyrics":
-		res, err := bp.lyrics(ctx, musicID, q.Get("name"), q.Get("artist"))
-		if err != nil {
-			failErr(w, err)
-			return
-		}
-		if res == nil {
-			httpx.Fail(w, 404, "歌词不存在")
-			return
-		}
-		httpx.OK200(w, res)
+		s.serveResult(w, r, "lyrics", creds, func(ctx context.Context, out http.ResponseWriter) {
+			res, err := bp.lyrics(ctx, musicID, q.Get("name"), q.Get("artist"))
+			if err != nil {
+				failErr(out, err)
+				return
+			}
+			if res == nil {
+				httpx.Fail(out, 404, "歌词不存在")
+				return
+			}
+			httpx.OK200(out, res)
+		})
 	case "/api/parse":
 		res, err := bp.parse(ctx, musicID, q.Get("lyrics") != "0")
 		if err != nil {

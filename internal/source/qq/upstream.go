@@ -112,6 +112,9 @@ func (s *server) post(ctx context.Context, target string, body []byte, headers m
 
 // cookieText returns the configured QQ cookie for this request.
 func (s *server) cookieText(ctx context.Context) string {
+	if snapshot, ok := ctx.Value(cachedCookieKey{}).(string); ok {
+		return snapshot
+	}
 	if s.d.Cookies == nil {
 		return ""
 	}

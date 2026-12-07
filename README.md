@@ -75,7 +75,9 @@ CGO_ENABLED=0 go build -trimpath \
   -o dist/ammusic ./cmd/ammusic
 ```
 
-启动时首行日志会打印版本，便于核对线上跑的是哪一次构建：
+Windows 上将 `ammusic.exe` 放在私有 `config.json` 旁，双击即可启动。用 `windowsServices` 列出要一起启动的本机服务名称。需要远程发版时，按 [部署说明](docs/deploy.md) 配置独立 HTTPS 管理端口、客户端证书和发布公钥。
+
+启动日志包含版本号，便于核对线上构建：
 
 ```text
 level=INFO msg="ammusic starting" version=20261205-0306-bbfbd5a

@@ -14,6 +14,9 @@ import (
 type Config struct {
 	Addr string `json:"addr"`
 
+	Management      ManagementConfig `json:"management"`
+	WindowsServices []string         `json:"windowsServices,omitempty"`
+
 	// URLPrefixes are stripped from incoming paths before routing. Existing
 	// clients use both "/Music/qq/api/..." and "/qq/api/...".
 	URLPrefixes []string `json:"urlPrefixes"`
@@ -67,6 +70,15 @@ type Config struct {
 
 	// ShutdownGrace bounds graceful shutdown.
 	ShutdownGrace time.Duration `json:"-"`
+}
+
+type ManagementConfig struct {
+	Address       string `json:"address"`
+	CertFile      string `json:"certFile"`
+	KeyFile       string `json:"keyFile"`
+	ClientCAFile  string `json:"clientCAFile"`
+	ReleaseURL    string `json:"releaseURL"`
+	PublicKeyFile string `json:"publicKeyFile"`
 }
 
 type SecurityConfig struct {
@@ -206,21 +218,23 @@ func Default() *Config {
 // Load reads the JSON config file pointed to by AMMUSIC_CONFIG (if any) and
 // applies environment overrides.
 func Load() (*Config, error) {
+	return LoadFile(os.Getenv("AMMUSIC_CONFIG"), "config.json")
+}
+
+// LoadFile requires an explicit path to exist. The default file is optional.
+func LoadFile(path, defaultPath string) (*Config, error) {
 	cfg := Default()
-	path := os.Getenv("AMMUSIC_CONFIG")
-	if path == "" {
-		if _, err := os.Stat("config.json"); err == nil {
-			path = "config.json"
-		}
+	explicit := path != ""
+	if !explicit {
+		path = defaultPath
 	}
-	if path != "" {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("read config: %w", err)
-		}
+	raw, err := os.ReadFile(path)
+	if err == nil {
 		if err := json.Unmarshal(raw, cfg); err != nil {
-			return nil, fmt.Errorf("parse config: %w", err)
+			return nil, fmt.Errorf("parse config %q: %w", path, err)
 		}
+	} else if explicit || !os.IsNotExist(err) {
+		return nil, fmt.Errorf("read config: %w", err)
 	}
 
 	env(&cfg.Addr, "AM_ADDR")

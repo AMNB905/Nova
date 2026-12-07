@@ -262,7 +262,7 @@ func (c *client) search(ctx context.Context, keyword string, limit int) ([]track
 			qsParam{"_rticket", strconv.FormatInt(time.Now().UnixMilli(), 10)},
 		)
 		url := c.apiBase + "/luna/pc/search/track?" + buildQuery(params)
-		headers := c.baseHeaders(c.readCookie())
+		headers := c.baseHeaders(c.readCookieFor(ctx))
 		headers = headers.set("x-luna-is-local-user", "0")
 
 		body, err := c.signedGet(ctx, url, headers)
@@ -522,7 +522,7 @@ func (c *client) getTrack(ctx context.Context, trackID string) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	body, err := c.signedPost(ctx, url, c.baseHeaders(c.readCookie()), bodyJSON)
+	body, err := c.signedPost(ctx, url, c.baseHeaders(c.readCookieFor(ctx)), bodyJSON)
 	if err != nil {
 		return nil, err
 	}

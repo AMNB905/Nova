@@ -1,11 +1,13 @@
 package wy
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
+	"ammusic/internal/cache"
 	"ammusic/internal/httpx"
 	"ammusic/internal/upstream"
 )
@@ -88,30 +90,54 @@ func (rt *router) hot(w http.ResponseWriter, r *http.Request) {
 	if !rt.guard(w, r, "wyhot") {
 		return
 	}
-	typeParam := httpx.Int(r, "type", 1)
-	resp, err := rt.webGET(r, neBase+"/api/search/hot?type="+strconv.Itoa(typeParam))
-	hots := []hotItem{}
-	code := int64(-1)
-	var j map[string]any
-	if err == nil {
-		if parsed, ok := decodeJSONObject(resp.Body); ok {
-			j = parsed
-			code = iget(parsed, "code")
+	load := func(w http.ResponseWriter, r *http.Request) {
+		typeParam := httpx.Int(r, "type", 1)
+		resp, err := rt.webGET(r, neBase+"/api/search/hot?type="+strconv.Itoa(typeParam))
+		hots := []hotItem{}
+		code := int64(-1)
+		var j map[string]any
+		if err == nil {
+			if parsed, ok := decodeJSONObject(resp.Body); ok {
+				j = parsed
+				code = iget(parsed, "code")
+			}
 		}
+		if j == nil || code != 200 {
+			// Preserve the legacy HTTP 200 error shape without caching this failure.
+			cache.DisableResultCache(w)
+			httpx.JSON(w, http.StatusOK, hotFail{Code: int(code), Message: "获取热词失败", Hots: hots})
+			return
+		}
+		for i, it := range lget(mget(j, "result"), "hots") {
+			h, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			hot := h["third"]
+			hots = append(hots, hotItem{Rank: i + 1, Word: sget(h, "first"), Hot: hot, IconType: iget(h, "iconType")})
+		}
+		httpx.JSON(w, http.StatusOK, hotOK{Code: 200, Total: len(hots), Hots: hots})
 	}
-	if j == nil || code != 200 {
-		httpx.JSON(w, http.StatusOK, hotFail{Code: int(code), Message: "获取热词失败", Hots: hots})
+	if r.Method != http.MethodGet {
+		load(&statusRewriteWriter{ResponseWriter: w, from: http.StatusBadGateway, to: http.StatusOK}, r)
 		return
 	}
-	for i, it := range lget(mget(j, "result"), "hots") {
-		h, ok := it.(map[string]any)
-		if !ok {
-			continue
-		}
-		hot := h["third"]
-		hots = append(hots, hotItem{Rank: i + 1, Word: sget(h, "first"), Hot: hot, IconType: iget(h, "iconType")})
+	key := cache.ResultKey("wy:hot", cache.QueryFingerprint(r.URL.Query()))
+	cache.ServeJSONResult(r.Context(), rt.d.KV, key, cache.ResultTTL, &statusRewriteWriter{ResponseWriter: w, from: http.StatusBadGateway, to: http.StatusOK},
+		func(ctx context.Context, out http.ResponseWriter) { load(out, r.WithContext(ctx)) })
+}
+
+type statusRewriteWriter struct {
+	http.ResponseWriter
+	from int
+	to   int
+}
+
+func (w *statusRewriteWriter) WriteHeader(status int) {
+	if status == w.from {
+		status = w.to
 	}
-	httpx.JSON(w, http.StatusOK, hotOK{Code: 200, Total: len(hots), Hots: hots})
+	w.ResponseWriter.WriteHeader(status)
 }
 
 // ---------------------------------------------------------------------------

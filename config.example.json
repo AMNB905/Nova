@@ -1,5 +1,14 @@
 {
   "addr": "0.0.0.0:8300",
+  "management": {
+    "address": "",
+    "certFile": "",
+    "keyFile": "",
+    "clientCAFile": "",
+    "releaseURL": "",
+    "publicKeyFile": ""
+  },
+  "windowsServices": [],
   "urlPrefixes": ["/Music"],
   "dataDir": "data",
   "mysqlDsn": "mysql:ammusic:CHANGE_ME@tcp(127.0.0.1:3306)/ammusic?parseTime=true&loc=UTC&charset=utf8mb4",

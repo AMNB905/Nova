@@ -81,6 +81,16 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.cacheableQuery(r.Method, rel) {
+		s.cachedQuery(w, r, qqEndpoint(rel), func(ctx context.Context, out http.ResponseWriter) {
+			s.dispatch(out, r.WithContext(ctx), rel)
+		})
+		return
+	}
+	s.dispatch(w, r, rel)
+}
+
+func (s *server) dispatch(w http.ResponseWriter, r *http.Request, rel string) {
 	switch rel {
 	case "/api/search":
 		s.handleSearch(w, r)

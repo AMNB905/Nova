@@ -1,6 +1,7 @@
 package wy
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"net/url"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"ammusic/internal/cache"
 	"ammusic/internal/cookie"
 	"ammusic/internal/deps"
 	"ammusic/internal/httpx"
@@ -65,6 +67,25 @@ func (rt *router) guard(w http.ResponseWriter, r *http.Request, bucket string) b
 
 func (rt *router) serviceCookie(r *http.Request) string {
 	return rt.d.Cookies.Get(r.Context(), cookie.WY)
+}
+
+// serveCachedJSON keeps the device guard in each route ahead of this helper.
+// Query values (including any cookie override) and the effective server
+// credential are fingerprinted before forming the key, so raw values never
+// appear in Redis keys or local cache maps.
+func (rt *router) serveCachedJSON(w http.ResponseWriter, r *http.Request, endpoint, credential string, load func(http.ResponseWriter, *http.Request)) {
+	if r.Method != http.MethodGet {
+		load(w, r)
+		return
+	}
+	key := cache.ResultKey("wy:"+endpoint,
+		cache.QueryFingerprint(r.URL.Query()),
+		cache.CredentialFingerprint(credential),
+		cache.CredentialFingerprint(strings.TrimSpace(r.URL.Query().Get("cookie"))),
+	)
+	cache.ServeJSONResult(r.Context(), rt.d.KV, key, cache.ResultTTL, w, func(ctx context.Context, out http.ResponseWriter) {
+		load(out, r.WithContext(ctx))
+	})
 }
 
 func (rt *router) qrCookie(r *http.Request) string {
@@ -245,16 +266,19 @@ func (rt *router) search(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "缺少搜索关键词 q")
 		return
 	}
-	songs, _, err := newClient(r.Context(), rt.d, rt.serviceCookie(r)).search(kw, 30, 0)
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	list := make([]trackOut, 0, len(songs))
-	for _, s := range songs {
-		list = append(list, searchTrackOut(s))
-	}
-	httpx.OK0(w, list)
+	credential := rt.serviceCookie(r)
+	rt.serveCachedJSON(w, r, "search", credential, func(w http.ResponseWriter, r *http.Request) {
+		songs, _, err := newClient(r.Context(), rt.d, credential).search(kw, 30, 0)
+		if err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		list := make([]trackOut, 0, len(songs))
+		for _, s := range songs {
+			list = append(list, searchTrackOut(s))
+		}
+		httpx.OK0(w, list)
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -425,12 +449,15 @@ func (rt *router) lyric(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "缺少歌曲 id")
 		return
 	}
-	lrc, err := newClient(r.Context(), rt.d, rt.serviceCookie(r)).lyric(id)
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httpx.OK0(w, lrc)
+	credential := rt.serviceCookie(r)
+	rt.serveCachedJSON(w, r, "lyric", credential, func(w http.ResponseWriter, r *http.Request) {
+		lrc, err := newClient(r.Context(), rt.d, credential).lyric(id)
+		if err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		httpx.OK0(w, lrc)
+	})
 }
 
 // ---------------------------------------------------------------------------

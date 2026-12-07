@@ -9,6 +9,8 @@
 # 运行时配置与凭据（只保留 config.example.json）
 /config.json
 /config.local.json
+/.ammusic/
+/management-pki/
 /data/xk/refresh_key.php
 /data/cookies/
 /data/bodian/

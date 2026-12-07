@@ -1,6 +1,7 @@
 package qs
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"ammusic/internal/cache"
 	"ammusic/internal/httpx"
 )
 
@@ -22,6 +24,17 @@ const (
 )
 
 var rangeRe = regexp.MustCompile(`(?i)bytes=(\d*)-(\d*)`)
+
+func (c *client) resultCacheKey(endpoint string, r *http.Request, cookieSnapshot string) string {
+	return cache.ResultKey("qs:"+endpoint,
+		cache.QueryFingerprint(r.URL.Query()),
+		cache.CredentialFingerprint(cookieSnapshot),
+		cache.CredentialFingerprint(c.deviceID),
+		cache.CredentialFingerprint(c.signerURL),
+		cache.CredentialFingerprint(c.signerToken),
+		cache.CredentialFingerprint(c.apiBase),
+	)
+}
 
 type healthData struct {
 	OK     bool   `json:"ok"`
@@ -72,6 +85,17 @@ func (c *client) handleSearch(w http.ResponseWriter, r *http.Request) {
 			limit = 60
 		}
 	}
+	if r.Method == http.MethodGet {
+		cookieSnapshot := c.readCookie()
+		cache.ServeJSONResult(r.Context(), c.kv, c.resultCacheKey("search", r, cookieSnapshot), cache.ResultTTL, w, func(ctx context.Context, out http.ResponseWriter) {
+			c.serveSearch(out, r.WithContext(withQSCookie(ctx, cookieSnapshot)), q, limit)
+		})
+		return
+	}
+	c.serveSearch(w, r, q, limit)
+}
+
+func (c *client) serveSearch(w http.ResponseWriter, r *http.Request, q string, limit int) {
 	tracks, err := c.search(r.Context(), q, limit)
 	if err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
@@ -233,6 +257,17 @@ func (c *client) handleLyric(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "id required")
 		return
 	}
+	if r.Method == http.MethodGet {
+		cookieSnapshot := c.readCookie()
+		cache.ServeJSONResult(r.Context(), c.kv, c.resultCacheKey("lyric", r, cookieSnapshot), cache.ResultTTL, w, func(ctx context.Context, out http.ResponseWriter) {
+			c.serveLyric(out, r.WithContext(withQSCookie(ctx, cookieSnapshot)), id)
+		})
+		return
+	}
+	c.serveLyric(w, r, id)
+}
+
+func (c *client) serveLyric(w http.ResponseWriter, r *http.Request, id string) {
 	ly, err := c.lyric(r.Context(), id)
 	if err != nil {
 		// 没有歌词是正常业务分支（纯音乐/未上架歌词）：给 200 空词，

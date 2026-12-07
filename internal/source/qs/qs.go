@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"ammusic/internal/cache"
 	"ammusic/internal/config"
 	"ammusic/internal/cookie"
 	"ammusic/internal/deps"
@@ -66,6 +67,7 @@ type client struct {
 	cacheDir      string
 	maxAudioBytes int64
 	apiBase       string
+	kv            cache.KV
 
 	sf singleflight.Group
 }
@@ -93,6 +95,7 @@ func newClient(d *deps.Deps) *client {
 	c := &client{
 		cfg:           cfg,
 		cookies:       d.Cookies,
+		kv:            d.KV,
 		up:            d.Up,
 		raw:           d.RawHTTP,
 		signerURL:     strings.TrimRight(cfg.Qishui.SignerURL, "/"),
@@ -154,9 +157,22 @@ func trimPHPSpace(s string) string {
 
 // readCookie uses managed credentials first and the deployment snapshot as its
 // fallback; a reset returns to the snapshot without resurrecting stale KV data.
+type qsCookieContextKey struct{}
+
+func withQSCookie(ctx context.Context, value string) context.Context {
+	return context.WithValue(ctx, qsCookieContextKey{}, value)
+}
+
 func (c *client) readCookie() string {
+	return c.readCookieFor(context.Background())
+}
+
+func (c *client) readCookieFor(ctx context.Context) string {
+	if value, ok := ctx.Value(qsCookieContextKey{}).(string); ok {
+		return value
+	}
 	if c.cookies != nil {
-		return c.cookies.Get(context.Background(), cookie.QS)
+		return c.cookies.Get(ctx, cookie.QS)
 	}
 	value, _ := c.readLegacyCookie()
 	return value
