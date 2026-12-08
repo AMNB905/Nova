@@ -55,21 +55,22 @@ type listenChatMsg struct {
 }
 
 type listenRoom struct {
-	Code        string          `json:"code"`
-	Name        string          `json:"name"`
-	HostUID     string          `json:"hostUid"`
-	CreatedAt   string          `json:"createdAt"`
-	UpdatedAt   string          `json:"updatedAt"`
-	Revision    int             `json:"revision"`
-	Members     []string        `json:"members"`
-	Queue       []listenSong    `json:"queue"`
-	QueueIndex  int             `json:"queueIndex"`
-	PositionMs  int64           `json:"positionMs"`
-	Playing     bool            `json:"playing"`
-	PushedAtMs  int64           `json:"pushedAtMs"`
-	ForceFollow bool            `json:"forceFollow"`
-	Chat        []listenChatMsg `json:"chat"`
-	ChatSeq     int             `json:"chatSeq"`
+	Code          string          `json:"code"`
+	Name          string          `json:"name"`
+	HostUID       string          `json:"hostUid"`
+	CreatedAt     string          `json:"createdAt"`
+	UpdatedAt     string          `json:"updatedAt"`
+	Revision      int             `json:"revision"`
+	Members       []string        `json:"members"`
+	Queue         []listenSong    `json:"queue"`
+	QueueIndex    int             `json:"queueIndex"`
+	PositionMs    int64           `json:"positionMs"`
+	Playing       bool            `json:"playing"`
+	PushedAtMs    int64           `json:"pushedAtMs"`
+	ForceFollow   bool            `json:"forceFollow"`
+	ControllerUID string          `json:"controllerUid"`
+	Chat          []listenChatMsg `json:"chat"`
+	ChatSeq       int             `json:"chatSeq"`
 }
 
 type listenInvite struct {
@@ -94,6 +95,9 @@ func (h *handler) listenFile() string {
 }
 
 func (h *handler) readListenStore() *listenStore {
+	if h.listenCache != nil {
+		return h.listenCache
+	}
 	store := &listenStore{Rooms: map[string]*listenRoom{}, Invites: map[string]*listenInvite{}}
 	raw, err := os.ReadFile(h.listenFile())
 	if err == nil && len(raw) > 0 {
@@ -107,10 +111,12 @@ func (h *handler) readListenStore() *listenStore {
 			}
 		}
 	}
+	h.listenCache = store
 	return store
 }
 
 func (h *handler) writeListenStore(store *listenStore) error {
+	h.listenCache = store
 	raw, err := json.Marshal(store)
 	if err != nil {
 		return err
@@ -119,7 +125,11 @@ func (h *handler) writeListenStore(store *listenStore) error {
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, h.listenFile())
+	if err := os.Rename(tmp, h.listenFile()); err != nil {
+		return err
+	}
+	h.listenSavedAt = time.Now()
+	return nil
 }
 
 // pruneListen 清掉过期房间/邀请，返回是否有改动。
@@ -199,6 +209,38 @@ func listenNowISO() string {
 	return time.Now().Format("2006-01-02T15:04:05-07:00")
 }
 
+type listenUserEntry struct {
+	summary map[string]any
+	at      time.Time
+}
+
+// listenUserSummary 取成员摘要，30 秒内复用。轮询每 5 秒一轮、每轮都要画成员头像，
+// 直接查库会把「一起听」的 QPS 放大到 人数²；这里把单个用户资料压成一次/半分钟。
+func (h *handler) listenUserSummary(ctx context.Context, uid string) (map[string]any, string) {
+	now := time.Now()
+	h.listenUserMu.Lock()
+	if entry, ok := h.listenUserCache[uid]; ok && now.Sub(entry.at) < 30*time.Second {
+		h.listenUserMu.Unlock()
+		nickname, _ := entry.summary["nickname"].(string)
+		return entry.summary, nickname
+	}
+	h.listenUserMu.Unlock()
+
+	u, err := h.userByID(ctx, uid)
+	if err != nil || u == nil {
+		return nil, ""
+	}
+	summary := h.userSummary(u)
+	h.listenUserMu.Lock()
+	if h.listenUserCache == nil {
+		h.listenUserCache = map[string]listenUserEntry{}
+	}
+	h.listenUserCache[uid] = listenUserEntry{summary: summary, at: now}
+	h.listenUserMu.Unlock()
+	return summary, displayNickname(u)
+}
+
+
 func (s *listenStore) roomOfUser(uid string) *listenRoom {
 	for _, room := range s.Rooms {
 		if room.hasMember(uid) {
@@ -228,6 +270,9 @@ func leaveAllRooms(store *listenStore, uid string) {
 		if room.HostUID == uid {
 			room.HostUID = room.Members[0]
 		}
+		if room.ControllerUID == uid || room.ControllerUID == "" {
+			room.ControllerUID = room.HostUID
+		}
 		room.touch()
 	}
 }
@@ -256,15 +301,15 @@ func newListenCode(store *listenStore) string {
 func (h *handler) roomView(ctx context.Context, room *listenRoom) map[string]any {
 	members := make([]any, 0, len(room.Members))
 	for _, uid := range room.Members {
-		u, err := h.userByID(ctx, uid)
-		if err != nil || u == nil {
+		summary, _ := h.listenUserSummary(ctx, uid)
+		if summary == nil {
 			continue
 		}
-		members = append(members, h.userSummary(u))
+		members = append(members, summary)
 	}
 	hostName := ""
-	if host, err := h.userByID(ctx, room.HostUID); err == nil && host != nil {
-		hostName = displayNickname(host)
+	if _, name := h.listenUserSummary(ctx, room.HostUID); name != "" {
+		hostName = name
 	}
 	queue := room.Queue
 	if queue == nil {
@@ -307,9 +352,10 @@ func (h *handler) roomView(ctx context.Context, room *listenRoom) map[string]any
 		"positionMs":  room.PositionMs,
 		"playing":     room.Playing,
 		"forceFollow": room.ForceFollow,
-		"pushedAtMs":  room.PushedAtMs,
-		"chat":        chat,
-		"chatSeq":     room.ChatSeq,
+		"controllerUid": room.ControllerUID,
+		"pushedAtMs":    room.PushedAtMs,
+		"chat":          chat,
+		"chatSeq":       room.ChatSeq,
 	}
 }
 
@@ -390,16 +436,18 @@ func (h *handler) listenCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	now := listenNowISO()
 	room := &listenRoom{
-		Code:        code,
-		Name:        name,
-		HostUID:     me.uid,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		Revision:    1,
-		Members:     []string{me.uid},
-		Queue:       queue,
-		QueueIndex:  0,
-		ForceFollow: boolVal(input["forceFollow"]),
+		Code:          code,
+		Name:          name,
+		HostUID:       me.uid,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+		Revision:      1,
+		Members:       []string{me.uid},
+		Queue:         queue,
+		QueueIndex:    0,
+		PushedAtMs:    time.Now().UnixMilli(),
+		ForceFollow:   boolVal(input["forceFollow"]),
+		ControllerUID: me.uid,
 	}
 	store.Rooms[code] = room
 	if err := h.writeListenStore(store); err != nil {
@@ -480,7 +528,7 @@ func (h *handler) listenState(w http.ResponseWriter, r *http.Request) {
 	h.listenMu.Lock()
 	defer h.listenMu.Unlock()
 	store := h.readListenStore()
-	pruneListen(store)
+	pruned := pruneListen(store)
 	code := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))
 	mine := store.roomOfUser(me.uid)
 	var mineView any
@@ -488,25 +536,33 @@ func (h *handler) listenState(w http.ResponseWriter, r *http.Request) {
 		mineView = h.roomView(ctx, mine)
 	}
 	if code == "" {
-		_ = h.writeListenStore(store)
+		if pruned {
+			_ = h.writeListenStore(store)
+		}
 		h.out(w, r, http.StatusOK, map[string]any{
 			"code": 0, "room": mineView, "mine": mineView, "invites": myListenInvites(store, me.uid),
 		})
 		return
 	}
 	room := store.Rooms[code]
-	if room == nil {
-		_ = h.writeListenStore(store)
+	// 只有房间里的人才能查到房间状态（含队列、聊天）。知道房号不等于能旁观。
+	if room == nil || !room.hasMember(me.uid) {
+		if pruned {
+			_ = h.writeListenStore(store)
+		}
 		h.out(w, r, http.StatusOK, map[string]any{
 			"code": 0, "room": nil, "mine": mineView, "invites": myListenInvites(store, me.uid),
 		})
 		return
 	}
-	// 拉状态即活跃信号：只刷房间心跳，成员表由 join/leave 维护。
+	// 拉状态即活跃信号：刷新心跳，但只在真正需要时落盘（每 30 秒最多一次），
+	// 否则 5 个人轮询就是每秒重写整份 listen.json。
 	room.UpdatedAt = listenNowISO()
-	if err := h.writeListenStore(store); err != nil {
-		h.failInternal(w, r, err)
-		return
+	if pruned || time.Since(h.listenSavedAt) > 30*time.Second {
+		if err := h.writeListenStore(store); err != nil {
+			h.failInternal(w, r, err)
+			return
+		}
 	}
 	view := h.roomView(ctx, room)
 	h.out(w, r, http.StatusOK, map[string]any{
@@ -580,11 +636,18 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 	if positionMs < 0 {
 		positionMs = 0
 	}
+	nowMs := time.Now().UnixMilli()
+	controller := room.ControllerUID
+	if controller == "" {
+		controller = room.HostUID
+	}
+	switched := false
 	if song := parseListenSong(input["song"]); song != nil {
 		if len(room.Queue) == 0 {
 			room.Queue = []listenSong{*song}
 			room.QueueIndex = 0
 			room.PositionMs = positionMs
+			switched = true
 		} else {
 			idx := -1
 			for i := range room.Queue {
@@ -595,26 +658,31 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 			}
 			switch {
 			case idx >= 0 && idx != room.QueueIndex:
-				// 换到队列里另一首 → 重置进度
+				// 换到队列里另一首 → 重置进度，并由切歌的人接管进度锚点
 				room.QueueIndex = idx
 				room.PositionMs = positionMs
-			case idx >= 0 && hasPosition:
-				room.PositionMs = positionMs
-			case idx >= 0:
-				// 同一首歌且没带进度：只当作心跳
-			default:
+				switched = true
+			case idx < 0:
 				room.Queue = append(room.Queue, *song)
 				room.QueueIndex = len(room.Queue) - 1
 				room.PositionMs = positionMs
+				switched = true
 			}
 		}
-	} else if hasPosition {
-		room.PositionMs = positionMs
 	}
-	if playing, ok := input["playing"]; ok {
-		room.Playing = boolVal(playing)
+	if switched {
+		room.ControllerUID = me.uid
+		room.PushedAtMs = nowMs
+	} else if me.uid == controller {
+		// 同一首歌只认「当前控制者」的进度，否则多人各推各的，跟听进度会来回跳。
+		if hasPosition {
+			room.PositionMs = positionMs
+		}
+		if playing, ok := input["playing"]; ok {
+			room.Playing = boolVal(playing)
+		}
+		room.PushedAtMs = nowMs
 	}
-	room.PushedAtMs = time.Now().UnixMilli()
 	room.touch()
 	if err := h.writeListenStore(store); err != nil {
 		h.failInternal(w, r, err)
@@ -697,16 +765,24 @@ func (h *handler) listenRemoveSong(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusBadRequest, "index 不合法")
 		return
 	}
+	removedCurrent := index == room.QueueIndex
 	room.Queue = append(room.Queue[:index], room.Queue[index+1:]...)
 	switch {
 	case len(room.Queue) == 0:
 		room.QueueIndex = 0
+		room.PositionMs = 0
+		room.Playing = false
 	case index < room.QueueIndex:
 		room.QueueIndex--
-	default:
+	case removedCurrent:
+		// 删掉了正在播的这首：顺位接上下一首，进度归零，由房主重新掌舵
 		if room.QueueIndex > len(room.Queue)-1 {
 			room.QueueIndex = len(room.Queue) - 1
 		}
+		room.PositionMs = 0
+		room.Playing = true
+		room.PushedAtMs = time.Now().UnixMilli()
+		room.ControllerUID = room.HostUID
 	}
 	room.touch()
 	if err := h.writeListenStore(store); err != nil {
@@ -795,10 +871,14 @@ func (h *handler) listenSkip(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusBadRequest, "index 不合法")
 		return
 	}
-	room.QueueIndex = index
-	room.PositionMs = 0
-	room.Playing = true
-	room.PushedAtMs = time.Now().UnixMilli()
+	if index != room.QueueIndex || !room.Playing {
+		// 真的换歌才重置进度；「点当前这首加入」不能把全房间的进度打回 0。
+		room.QueueIndex = index
+		room.PositionMs = 0
+		room.Playing = true
+		room.PushedAtMs = time.Now().UnixMilli()
+	}
+	room.ControllerUID = me.uid
 	room.touch()
 	if err := h.writeListenStore(store); err != nil {
 		h.failInternal(w, r, err)
@@ -916,17 +996,26 @@ func (h *handler) listenInviteHandle(w http.ResponseWriter, r *http.Request) {
 	var roomView any
 	if boolVal(input["accept"]) {
 		code := strings.ToUpper(invite.Code)
-		if target := store.Rooms[code]; target != nil {
-			if target.hasMember(me.uid) {
-				roomView = h.roomView(ctx, target)
-			} else if len(target.Members) < listenMaxMembers {
-				leaveAllRooms(store, me.uid)
-				if after := store.Rooms[code]; after != nil {
-					after.Members = append(after.Members, me.uid)
-					after.touch()
-					roomView = h.roomView(ctx, after)
-				}
+		target := store.Rooms[code]
+		if target == nil {
+			_ = h.writeListenStore(store)
+			h.fail(w, r, http.StatusNotFound, "房间已结束")
+			return
+		}
+		if !target.hasMember(me.uid) {
+			if len(target.Members) >= listenMaxMembers {
+				_ = h.writeListenStore(store)
+				h.fail(w, r, http.StatusBadRequest, "房间人数已满")
+				return
 			}
+			leaveAllRooms(store, me.uid)
+			if after := store.Rooms[code]; after != nil {
+				after.Members = append(after.Members, me.uid)
+				after.touch()
+				roomView = h.roomView(ctx, after)
+			}
+		} else {
+			roomView = h.roomView(ctx, target)
 		}
 	}
 	if err := h.writeListenStore(store); err != nil {

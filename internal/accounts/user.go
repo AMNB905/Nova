@@ -328,46 +328,40 @@ func (h *handler) summariesWithStatus(ctx context.Context, users []*userRow, vie
 	friends := map[string]bool{}
 	outgoing := map[string]bool{}
 	incoming := map[string]bool{}
-	if viewerUID != "" {
-		rows, err := h.db.QueryContext(ctx, "SELECT friend_uid FROM friendships WHERE uid = ?", viewerUID)
-		if err != nil {
-			return nil, err
+	if viewerUID != "" && len(users) > 0 {
+		// 只问这 20 个候选人的关系，不再把「我的全部好友/全部申请」拉一遍。
+		ids := make([]any, 0, len(users))
+		for _, u := range users {
+			ids = append(ids, u.uid)
 		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		queries := []struct {
+			query string
+			dest  map[string]bool
+		}{
+			{"SELECT friend_uid FROM friendships WHERE uid = ? AND friend_uid IN (" + placeholders + ")", friends},
+			{"SELECT to_uid FROM friend_requests WHERE from_uid = ? AND to_uid IN (" + placeholders + ")", outgoing},
+			{"SELECT from_uid FROM friend_requests WHERE to_uid = ? AND from_uid IN (" + placeholders + ")", incoming},
+		}
+		for _, q := range queries {
+			args := append([]any{viewerUID}, ids...)
+			rows, err := h.db.QueryContext(ctx, q.query, args...)
+			if err != nil {
 				return nil, err
 			}
-			friends[id] = true
-		}
-		rows.Close()
-		rows, err = h.db.QueryContext(ctx, "SELECT to_uid FROM friend_requests WHERE from_uid = ?", viewerUID)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				q.dest[id] = true
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
 				return nil, err
 			}
-			outgoing[id] = true
 		}
-		rows.Close()
-		rows, err = h.db.QueryContext(ctx, "SELECT from_uid FROM friend_requests WHERE to_uid = ?", viewerUID)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			incoming[id] = true
-		}
-		rows.Close()
 	}
 	items := make([]any, 0, len(users))
 	for _, u := range users {

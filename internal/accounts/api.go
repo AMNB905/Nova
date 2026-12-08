@@ -43,6 +43,13 @@ type handler struct {
 	routeTable map[string]http.HandlerFunc
 	// listenMu 串行化一起听房间的读改写（单进程 JSON 存储）。
 	listenMu sync.Mutex
+	// listenCache 是 listen.json 的进程内副本：轮询（5 秒/人）不必每次读盘+反序列化。
+	// 写仍然落盘保证重启不丢房间；listenSavedAt 只做可观测用。
+	listenCache   *listenStore
+	listenSavedAt time.Time
+	// listenUserCache 缓存房间成员的资料摘要，避免每个成员每轮询一次都查库。
+	listenUserMu    sync.Mutex
+	listenUserCache map[string]listenUserEntry
 }
 
 // Register mounts the accounts API and its static file directories.
@@ -147,6 +154,7 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"chat-send":          h.handleChatSend,
 		"chat-history":       h.handleChatHistory,
 		"chat-read":          h.handleChatRead,
+		"social-notify":      h.handleSocialNotify,
 		"voice-upload":       h.handleVoiceUpload,
 		"room-invite":        h.handleRoomInvite,
 		"room-invitations":   h.handleRoomInvitations,

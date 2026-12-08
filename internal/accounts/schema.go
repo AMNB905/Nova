@@ -24,6 +24,15 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 		`ALTER TABLE users MODIFY COLUMN status_song VARCHAR(1024) NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("accounts schema: widen status_song: %w", err)
 	}
+	// 搜索昵称要能命中前缀索引：老库建表时没有这一列索引，这里按需补一次。
+	// 失败不影响启动（只影响搜索性能），所以这里刻意吞掉错误。
+	var nicknameIndexed int
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM information_schema.statistics
+		 WHERE table_schema = DATABASE() AND table_name = 'users' AND index_name = 'idx_users_nickname'`,
+	).Scan(&nicknameIndexed); err == nil && nicknameIndexed == 0 {
+		_, _ = db.ExecContext(ctx, `ALTER TABLE users ADD KEY idx_users_nickname (nickname)`)
+	}
 	return nil
 }
 

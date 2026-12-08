@@ -1,11 +1,13 @@
 package accounts
 
 import (
+	"context"
 	"database/sql"
 	"io"
 	"net/http"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 func (h *handler) findUserOr404(w http.ResponseWriter, r *http.Request, username string) *userRow {
@@ -39,41 +41,114 @@ func (h *handler) handleSearchUsers(w http.ResponseWriter, r *http.Request) {
 		viewerUID = viewer.uid
 	}
 	ctx := r.Context()
-	rows, err := h.db.QueryContext(ctx,
-		"SELECT "+userSelectColumns+" FROM users WHERE username LIKE ? OR LOWER(nickname) LIKE ? ORDER BY created_at ASC, uid ASC LIMIT 200",
-		likeEscape(keyword)+"%", "%"+likeEscape(keyword)+"%")
+	users, err := h.searchUsersByKeyword(ctx, keyword, viewerUID)
 	if err != nil {
 		h.failInternal(w, r, err)
 		return
 	}
-	var users []*userRow
-	for rows.Next() {
-		u, err := scanUser(rows)
-		if err != nil {
-			rows.Close()
-			h.failInternal(w, r, err)
-			return
-		}
-		if viewerUID != "" && u.uid == viewerUID {
-			continue
-		}
-		users = append(users, u)
-		if len(users) >= 20 {
-			break
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		h.failInternal(w, r, err)
-		return
-	}
-	rows.Close()
 	items, err := h.summariesWithStatus(ctx, users, viewerUID)
 	if err != nil {
 		h.failInternal(w, r, err)
 		return
 	}
 	h.ok(w, r, map[string]any{"items": items})
+}
+
+// searchUsersByKeyword 先走能用索引的前缀查询，结果不够再补一次包含查询。
+//
+// 之前是一条 `username LIKE '%kw%' OR LOWER(nickname) LIKE '%kw%' ORDER BY created_at`：
+// LOWER() 让昵称索引失效、前导 % 让用户名索引失效、ORDER BY 再叠一次 filesort，
+// 用户每次点搜索都要全表扫。现在：
+//   - 用户名/昵称都用前缀命中（username 有唯一索引，nickname 新加普通索引）；
+//   - 只有结果太少时才做一次包含扫描兜底；
+//   - 排序放到内存里按「精确 > 前缀 > 包含」排，不再让 MySQL 排序。
+func (h *handler) searchUsersByKeyword(ctx context.Context, keyword, viewerUID string) ([]*userRow, error) {
+	escaped := likeEscape(keyword)
+	prefix := escaped + "%"
+	seen := make(map[string]bool)
+	out := make([]*userRow, 0, 20)
+
+	collect := func(rows *sql.Rows) error {
+		defer rows.Close()
+		for rows.Next() {
+			u, err := scanUser(rows)
+			if err != nil {
+				return err
+			}
+			if u.uid == viewerUID || seen[u.uid] {
+				continue
+			}
+			seen[u.uid] = true
+			out = append(out, u)
+		}
+		return rows.Err()
+	}
+
+	rows, err := h.db.QueryContext(ctx,
+		"SELECT "+userSelectColumns+" FROM users WHERE username LIKE ? LIMIT 40", prefix)
+	if err != nil {
+		return nil, err
+	}
+	if err := collect(rows); err != nil {
+		return nil, err
+	}
+	if len(out) < 20 {
+		rows, err = h.db.QueryContext(ctx,
+			"SELECT "+userSelectColumns+" FROM users WHERE nickname LIKE ? LIMIT 40", prefix)
+		if err != nil {
+			return nil, err
+		}
+		if err := collect(rows); err != nil {
+			return nil, err
+		}
+	}
+	if len(out) < 10 && utf8.RuneCountInString(keyword) >= 2 {
+		contains := "%" + escaped + "%"
+		rows, err = h.db.QueryContext(ctx,
+			"SELECT "+userSelectColumns+" FROM users WHERE username LIKE ? OR nickname LIKE ? LIMIT 40",
+			contains, contains)
+		if err != nil {
+			return nil, err
+		}
+		if err := collect(rows); err != nil {
+			return nil, err
+		}
+	}
+
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := searchUserRank(out[i], keyword), searchUserRank(out[j], keyword)
+		if ri != rj {
+			return ri < rj
+		}
+		if len(out[i].username) != len(out[j].username) {
+			return len(out[i].username) < len(out[j].username)
+		}
+		return out[i].username < out[j].username
+	})
+	if len(out) > 20 {
+		out = out[:20]
+	}
+	return out, nil
+}
+
+func searchUserRank(u *userRow, keyword string) int {
+	username := strings.ToLower(u.username)
+	nickname := strings.ToLower(u.nickname)
+	switch {
+	case username == keyword:
+		return 0
+	case strings.HasPrefix(username, keyword):
+		return 1
+	case nickname == keyword:
+		return 2
+	case strings.HasPrefix(nickname, keyword):
+		return 3
+	case strings.Contains(username, keyword):
+		return 4
+	case strings.Contains(nickname, keyword):
+		return 5
+	}
+	return 6
 }
 
 // ---------------------------------------------------------------------------
@@ -311,6 +386,91 @@ func (h *handler) handleFriendRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.ok(w, r, map[string]any{})
+}
+
+// ---------------------------------------------------------------------------
+// Notifications summary
+// ---------------------------------------------------------------------------
+
+// handleSocialNotify 是客户端「私信未读 / 好友申请」轮询用的轻量接口：
+// 只返回有未读的会话（最多 20 条）与最近的好友申请，不拉历史、不带歌曲 JSON。
+func (h *handler) handleSocialNotify(w http.ResponseWriter, r *http.Request) {
+	me := h.requireUser(w, r)
+	if me == nil {
+		return
+	}
+	ctx := r.Context()
+	conversations := make([]any, 0)
+	unreadTotal := 0
+	rows, err := h.db.QueryContext(ctx,
+		`SELECT conv_id, peer_uid, peer_username, peer_nickname, peer_avatar, last_text, last_ts, unread
+		 FROM conversations WHERE owner_uid = ? AND unread > 0
+		 ORDER BY last_ts DESC, conv_id ASC LIMIT 20`, me.uid)
+	if err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	for rows.Next() {
+		var cid, peerUID, peerUsername, peerNickname, peerAvatar, lastText string
+		var lastTs int64
+		var unread int
+		if err := rows.Scan(&cid, &peerUID, &peerUsername, &peerNickname, &peerAvatar, &lastText, &lastTs, &unread); err != nil {
+			rows.Close()
+			h.failInternal(w, r, err)
+			return
+		}
+		unreadTotal += unread
+		conversations = append(conversations, map[string]any{
+			"convId":       cid,
+			"peerUid":      peerUID,
+			"peerUsername": peerUsername,
+			"peerNickname": peerNickname,
+			"peerAvatar":   peerAvatar,
+			"lastText":     lastText,
+			"lastTs":       lastTs,
+			"unread":       unread,
+		})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+
+	requests := make([]any, 0)
+	rows, err = h.db.QueryContext(ctx,
+		`SELECT from_uid, from_username, from_nickname, from_avatar, ts
+		 FROM friend_requests WHERE to_uid = ? ORDER BY ts DESC, from_uid DESC LIMIT 20`, me.uid)
+	if err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	for rows.Next() {
+		var fromUID, fromUsername, fromNickname, fromAvatar string
+		var ts int64
+		if err := rows.Scan(&fromUID, &fromUsername, &fromNickname, &fromAvatar, &ts); err != nil {
+			rows.Close()
+			h.failInternal(w, r, err)
+			return
+		}
+		requests = append(requests, map[string]any{
+			"fromUid":      fromUID,
+			"fromUsername": fromUsername,
+			"fromNickname": fromNickname,
+			"fromAvatar":   fromAvatar,
+			"ts":           ts,
+		})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	h.ok(w, r, map[string]any{
+		"unreadTotal":   unreadTotal,
+		"conversations": conversations,
+		"friendRequests": requests,
+	})
 }
 
 // ---------------------------------------------------------------------------
