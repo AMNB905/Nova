@@ -22,8 +22,11 @@ type Config struct {
 	Address, CertFile, KeyFile, ClientCAFile string
 	ReleaseURL, PublicKeyFile                string
 	Token, SigningKeyFile, ReleaseDir        string
-	Dependencies                             map[string]string
-	DependencyStatus                         func(context.Context) map[string]string
+	// DataDir is the backend data directory; the app-release endpoint writes
+	// APK installers under DataDir/dl and updates DataDir/update/update.json.
+	DataDir          string
+	Dependencies     map[string]string
+	DependencyStatus func(context.Context) map[string]string
 }
 
 type Worker interface {

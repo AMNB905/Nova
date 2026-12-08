@@ -30,3 +30,7 @@
 /.vscode/
 .DS_Store
 Thumbs.db
+
+# 本地运维与敏感文件
+ops-token.txt
+config.json.bak-*

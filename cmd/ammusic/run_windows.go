@@ -65,6 +65,10 @@ func run(ctx context.Context, o options, reply *os.File) error {
 			*p = filepath.Join(root, *p)
 		}
 	}
+	dataDir := cfg.DataDir
+	if dataDir != "" && !filepath.IsAbs(dataDir) {
+		dataDir = filepath.Join(root, dataDir)
+	}
 	w := &processWorker{root: root, bootstrap: exe, options: o, env: env, grace: cfg.ShutdownGrace}
 	slog.Info("ammusic launcher starting", "version", version, "root", root)
 	return ops.Run(ctx, ops.Config{
@@ -72,7 +76,8 @@ func run(ctx context.Context, o options, reply *os.File) error {
 		CertFile: m.CertFile, KeyFile: m.KeyFile, ClientCAFile: m.ClientCAFile,
 		ReleaseURL: m.ReleaseURL, PublicKeyFile: m.PublicKeyFile,
 		Token: m.Token, SigningKeyFile: m.SigningKeyFile, ReleaseDir: m.ReleaseDir,
-		Dependencies: deps,
+		DataDir:          dataDir,
+		Dependencies:     deps,
 		DependencyStatus: boot.ServiceStatus(cfg.WindowsServices),
 	}, w)
 }

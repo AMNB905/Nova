@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -18,12 +19,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"ammusic/internal/cookie"
 	"ammusic/internal/release"
 )
 
@@ -35,6 +38,12 @@ const (
 
 	tokenWindow   = 300 * time.Second
 	nonceLifespan = 600
+
+	// app-release endpoint constants. Installers are served from the same
+	// music.xiaorou.top host; GitHub is kept only as the update.json fallback.
+	appBaseURL     = "https://music.xiaorou.top"
+	appFallbackURL = "https://github.com/AMNB905/Nova-APP"
+	maxAppNotes    = 4096
 )
 
 var (
@@ -89,7 +98,7 @@ func newAPIServer(ctx context.Context, cfg Config, controller apiController) (*h
 	protocols.SetHTTP1(true)
 	return &http.Server{
 		BaseContext: func(net.Listener) context.Context { return ctx },
-		Handler:     &apiHandler{controller: controller, signingKeyFile: cfg.SigningKeyFile, releaseDir: cfg.ReleaseDir},
+		Handler:     &apiHandler{controller: controller, signingKeyFile: cfg.SigningKeyFile, releaseDir: cfg.ReleaseDir, dataDir: cfg.DataDir},
 		Protocols:   protocols,
 		TLSConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
@@ -119,14 +128,16 @@ func startTokenAPI(ctx context.Context, cfg Config, controller apiController) (f
 			nonces:         newNonceStore(),
 			signingKeyFile: cfg.SigningKeyFile,
 			releaseDir:     cfg.ReleaseDir,
+			dataDir:        cfg.DataDir,
 		},
 		// The upload endpoint streams a multi-megabyte executable, so the read
-		// budget must cover it. Writes stay small.
+		// budget must cover it. Writes stay small. Headers also carry a
+		// base64-encoded change log for app-release, hence the larger cap.
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       5 * time.Minute,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       30 * time.Second,
-		MaxHeaderBytes:    8 << 10,
+		MaxHeaderBytes:    16 << 10,
 	}
 	closeAPI, serveErr := serveAPI(ctx, srv, ln, false)
 	return closeAPI, serveErr, nil
@@ -246,6 +257,7 @@ type apiHandler struct {
 	nonces *nonceStore
 
 	signingKeyFile, releaseDir string
+	dataDir                    string
 	uploadMu                   sync.Mutex
 }
 
@@ -361,6 +373,8 @@ func (h *apiHandler) route(w http.ResponseWriter, r *http.Request, actor string)
 		apiJSON(w, http.StatusOK, op)
 	case path == "/v1/release":
 		h.handleRelease(w, r)
+	case path == "/v1/app-release":
+		h.handleAppRelease(w, r)
 	case path == "/v1/restart", path == "/v1/deploy", path == "/v1/rollback":
 		if !apiMethod(w, r, http.MethodPost) {
 			return
@@ -434,6 +448,176 @@ func (h *apiHandler) handleRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiJSON(w, http.StatusOK, map[string]string{"version": version, "status": "published"})
+}
+
+// appUpdateFile mirrors data/update/update.json. Force is carried through
+// verbatim so app-release only rewrites the latest stanza.
+type appUpdateFile struct {
+	Latest appUpdateLatest `json:"latest"`
+	Force  json.RawMessage `json:"force,omitempty"`
+}
+
+type appUpdateLatest struct {
+	Code     int    `json:"code"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Fallback string `json:"fallback"`
+	Notes    string `json:"notes"`
+	Asset    string `json:"asset"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+}
+
+// handleAppRelease publishes an uploaded APK installer and rewrites update.json
+// so the Android app picks it up on its next update check. The APK body streams
+// to a temp file, is checked for a ZIP magic, hashed, then atomically moved
+// into data/dl before update.json is atomically updated.
+func (h *apiHandler) handleAppRelease(w http.ResponseWriter, r *http.Request) {
+	if !apiMethod(w, r, http.MethodPost) {
+		return
+	}
+	if h.dataDir == "" {
+		apiError(w, http.StatusServiceUnavailable, "app release directory is not configured")
+		return
+	}
+	version := r.Header.Get("X-Version")
+	if !release.ValidVersion(version) {
+		apiError(w, http.StatusBadRequest, "invalid X-Version")
+		return
+	}
+	code, err := strconv.Atoi(r.Header.Get("X-Code"))
+	if err != nil || code <= 0 {
+		apiError(w, http.StatusBadRequest, "invalid X-Code")
+		return
+	}
+	notes, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Notes"))
+	if err != nil || len(bytes.TrimSpace(notes)) == 0 || len(notes) > maxAppNotes {
+		apiError(w, http.StatusBadRequest, "invalid X-Notes (base64)")
+		return
+	}
+
+	tmp, err := os.CreateTemp("", "app-release-*")
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot stage upload")
+		return
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	defer tmp.Close()
+	n, err := io.Copy(tmp, http.MaxBytesReader(w, r.Body, maxUpload+1))
+	if err != nil {
+		apiError(w, http.StatusBadRequest, "could not read upload body")
+		return
+	}
+	if n > maxUpload {
+		apiError(w, http.StatusRequestEntityTooLarge, "upload exceeds 128 MB")
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot flush upload")
+		return
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot rewind upload")
+		return
+	}
+	var magic [4]byte
+	if _, err := io.ReadFull(tmp, magic[:]); err != nil {
+		apiError(w, http.StatusBadRequest, "upload is too small to be an APK")
+		return
+	}
+	if !bytes.Equal(magic[:], []byte("PK\x03\x04")) {
+		apiError(w, http.StatusBadRequest, "upload is not an APK (ZIP) archive")
+		return
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot rewind upload")
+		return
+	}
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, tmp); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot hash upload")
+		return
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot rewind upload")
+		return
+	}
+
+	asset := "Nova-" + version + ".apk"
+	latest := appUpdateLatest{
+		Code:     code,
+		Name:     version,
+		URL:      appBaseURL + "/dl/" + asset,
+		Fallback: appFallbackURL + "/releases/download/v" + version + "/" + asset,
+		Notes:    string(notes),
+		Asset:    asset,
+		Size:     n,
+		SHA256:   digest,
+	}
+
+	h.uploadMu.Lock()
+	defer h.uploadMu.Unlock()
+
+	if err := writeFileAtomic(filepath.Join(h.dataDir, "dl", asset), tmp, 0o644); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot store APK")
+		return
+	}
+	if err := updateAppManifest(filepath.Join(h.dataDir, "update", "update.json"), latest); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot update update.json: "+err.Error())
+		return
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"version": version, "code": code, "asset": asset, "size": n, "sha256": digest, "status": "published",
+	})
+}
+
+func writeFileAtomic(path string, src io.Reader, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".app-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := file.Name()
+	defer os.Remove(tmp)
+	if err := file.Chmod(perm); err != nil {
+		file.Close()
+		return err
+	}
+	if _, err := io.Copy(file, src); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func updateAppManifest(path string, latest appUpdateLatest) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc appUpdateFile
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	doc.Latest = latest
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	return cookie.AtomicWriteFile(path, out)
 }
 
 func apiMethod(w http.ResponseWriter, r *http.Request, want string) bool {
