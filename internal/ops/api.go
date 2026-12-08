@@ -309,7 +309,7 @@ func (h *apiHandler) verifyToken(w http.ResponseWriter, r *http.Request) (string
 	}
 
 	var bodyHash string
-	isUpload := r.Method == http.MethodPost && r.URL.Path == "/v1/release"
+	isUpload := r.Method == http.MethodPost && (r.URL.Path == "/v1/release" || r.URL.Path == "/v1/app-release")
 	if isUpload {
 		bodyHash = r.Header.Get("X-Ops-Content-SHA256")
 		if !apiHex64.MatchString(bodyHash) {

@@ -1,13 +1,19 @@
 package ops
 
 import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpdateAppManifestPreservesForce(t *testing.T) {
@@ -85,6 +91,52 @@ func TestHandleAppReleaseValidation(t *testing.T) {
 		}
 	}
 
+	if _, err := os.Stat(filepath.Join(dir, "dl", "Nova-0.7.64.apk")); err != nil {
+		t.Fatalf("APK not stored: %v", err)
+	}
+}
+
+// TestHandleAppReleaseViaAuth exercises the full token-mode path, proving an
+// APK larger than maxAPIBody streams through the upload branch instead of
+// being rejected by the 1024-byte JSON body limit.
+func TestHandleAppReleaseViaAuth(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "update"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	update := filepath.Join(dir, "update", "update.json")
+	if err := os.WriteFile(update, []byte(`{"latest":{"code":0,"name":"","url":"","fallback":"","notes":"","asset":"","size":0,"sha256":""}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("t", 32)
+	h := &apiHandler{
+		controller: &apiTestController{ops: make(map[[2]string]Operation)},
+		token:      []byte(token),
+		nonces:     newNonceStore(),
+		dataDir:    dir,
+	}
+	apk := []byte("PK\x03\x04" + strings.Repeat("x", 2048))
+	sum := sha256.Sum256(apk)
+	bodyHash := hex.EncodeToString(sum[:])
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "abcdefgh12345678"
+	mac := hmac.New(sha256.New, []byte(token))
+	_, _ = mac.Write([]byte("POST\n/v1/app-release\n" + ts + "\n" + nonce + "\n" + bodyHash))
+	sig := hex.EncodeToString(mac.Sum(nil))
+
+	req := httptest.NewRequest("POST", "/v1/app-release", bytes.NewReader(apk))
+	req.Header.Set("X-Ops-Timestamp", ts)
+	req.Header.Set("X-Ops-Nonce", nonce)
+	req.Header.Set("X-Ops-Signature", sig)
+	req.Header.Set("X-Ops-Content-SHA256", bodyHash)
+	req.Header.Set("X-Version", "0.7.64")
+	req.Header.Set("X-Code", "177")
+	req.Header.Set("X-Notes", base64.StdEncoding.EncodeToString([]byte("1.新增")))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("got %d, want 200; body=%s", w.Code, w.Body.String())
+	}
 	if _, err := os.Stat(filepath.Join(dir, "dl", "Nova-0.7.64.apk")); err != nil {
 		t.Fatalf("APK not stored: %v", err)
 	}
