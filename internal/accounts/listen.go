@@ -449,6 +449,11 @@ func (h *handler) listenCreate(w http.ResponseWriter, r *http.Request) {
 		ForceFollow:   boolVal(input["forceFollow"]),
 		ControllerUID: me.uid,
 	}
+	// 带歌进房就是「开始一起听」：不置 Playing 的话，房主一进房就会被 App 按房间状态
+	// 自动暂停（房间说暂停→对齐成暂停），而且再也推不回「在放」——就是「莫名暂停」。
+	if len(queue) > 0 {
+		room.Playing = true
+	}
 	store.Rooms[code] = room
 	if err := h.writeListenStore(store); err != nil {
 		h.failInternal(w, r, err)
@@ -642,7 +647,8 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 		controller = room.HostUID
 	}
 	switched := false
-	if song := parseListenSong(input["song"]); song != nil {
+	// 换歌只有房主（或当前控制者）能改：否则谁都能把全房的歌顶掉。
+	if song := parseListenSong(input["song"]); song != nil && (me.uid == controller || me.uid == room.HostUID) {
 		if len(room.Queue) == 0 {
 			room.Queue = []listenSong{*song}
 			room.QueueIndex = 0
@@ -673,6 +679,15 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 	if switched {
 		room.ControllerUID = me.uid
 		room.PushedAtMs = nowMs
+		// 换歌的人就是新的锚点：进度和播放态都按他的来。
+		// （以前这里不动 Playing，房主自动接下一首后房间可能还停在「暂停」，
+		//   全房下一轮就跟着被暂停——「莫名暂停」的另一半根因。）
+		if hasPosition {
+			room.PositionMs = positionMs
+		}
+		if playing, ok := input["playing"]; ok {
+			room.Playing = boolVal(playing)
+		}
 	} else if me.uid == controller {
 		// 同一首歌只认「当前控制者」的进度，否则多人各推各的，跟听进度会来回跳。
 		if hasPosition {
@@ -730,6 +745,12 @@ func (h *handler) listenAddSong(w http.ResponseWriter, r *http.Request) {
 		room.Queue = append(room.Queue, *song)
 		if len(room.Queue) == 1 {
 			room.QueueIndex = 0
+			// 空房第一次加歌＝开播；否则房间停在 playing=false，
+			// App 会把「房间暂停」当成指令，把正在放的这首按停。
+			room.PositionMs = 0
+			room.Playing = true
+			room.PushedAtMs = time.Now().UnixMilli()
+			room.ControllerUID = room.HostUID
 		}
 		added = true
 	}
@@ -871,6 +892,11 @@ func (h *handler) listenSkip(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusBadRequest, "index 不合法")
 		return
 	}
+	// 只有房主能替全房切歌；成员点队列只是「加歌/看歌」，不该把别人的歌顶掉。
+	if room.HostUID != "" && me.uid != room.HostUID {
+		h.fail(w, r, http.StatusForbidden, "只有房主能切歌")
+		return
+	}
 	if index != room.QueueIndex || !room.Playing {
 		// 真的换歌才重置进度；「点当前这首加入」不能把全房间的进度打回 0。
 		room.QueueIndex = index
@@ -878,7 +904,7 @@ func (h *handler) listenSkip(w http.ResponseWriter, r *http.Request) {
 		room.Playing = true
 		room.PushedAtMs = time.Now().UnixMilli()
 	}
-	room.ControllerUID = me.uid
+	room.ControllerUID = room.HostUID
 	room.touch()
 	if err := h.writeListenStore(store); err != nil {
 		h.failInternal(w, r, err)
