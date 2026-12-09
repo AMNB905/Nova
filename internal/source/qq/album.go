@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"ammusic/internal/httpx"
 )
@@ -57,6 +58,85 @@ func strOrZero(v any) string {
 
 func (s *server) searchAlbum(ctx context.Context, cookieStr, keyword string, size int) ([]albumItem, error) {
 	size = clampCoverSize(size)
+	albums, err := s.searchAlbumMusicu(ctx, cookieStr, keyword, size)
+
+	if err == nil && len(albums) > 0 {
+		return albums, nil
+	}
+	return s.searchAlbumSoso(ctx, cookieStr, keyword, size)
+}
+
+func (s *server) searchAlbumMusicu(ctx context.Context, cookieStr, keyword string, size int) ([]albumItem, error) {
+	payload := jsonBody(objOf(
+		"comm", objOf("ct", 19, "cv", 1859, "uin", "0"),
+		"req", objOf(
+			"module", "music.search.SearchCgiService",
+			"method", "DoSearchForQQMusicDesktop",
+			"param", objOf(
+				"num_per_page", 10, "page_num", 1,
+				"query", keyword, "search_type", 2,
+			),
+		),
+	))
+	headers := map[string]string{
+		"User-Agent":   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+		"Referer":      "https://y.qq.com/portal/search.html",
+		"Content-Type": "application/json",
+	}
+	setCookieHeader(headers, cookieStr)
+	var req *OObj
+	for attempt := 0; attempt < 2; attempt++ {
+		body, err := s.post(ctx, "https://u.y.qq.com/cgi-bin/musicu.fcg", payload, headers)
+		if err != nil {
+			return nil, err
+		}
+
+		resp, ok := decodeObj(body)
+		if !ok {
+			return nil, errParse("qq album json parse error")
+		}
+		req = jobj(resp.get("req"))
+		code := jint(req.get("code"))
+		if code == 0 {
+			break
+		}
+		// 网关限流（2001/500003）时短暂退避重试一次。
+		if (code == 2001 || code == 500003) && attempt == 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(300 * time.Millisecond):
+			}
+			continue
+		}
+		return nil, errParse("qq album gateway error: code=" + itoa64(code))
+	}
+	albums := make([]albumItem, 0, 10)
+	for _, iv := range jarr(jobj(jobj(jobj(req.get("data")).get("body")).get("album")).get("list")) {
+		item := jobj(iv)
+		albumMID := jstr(item.get("albumMID"))
+		if albumMID == "" {
+			continue
+		}
+		albums = append(albums, albumItem{
+			Source:      "qq",
+			ID:          albumMID,
+			Name:        jstr(item.get("albumName")),
+			Cover:       sizedCover(albumMID, size),
+			AlbumID:     strOrZero(item.get("albumID")),
+			AlbumMid:    albumMID,
+			Creator:     jstr(item.get("singerName")),
+			PublishTime: jstr(item.get("publicTime")),
+			Link:        "https://y.qq.com/n/ryqq/albumDetail/" + albumMID,
+		})
+	}
+	if len(albums) == 0 {
+		return nil, errParse("no albums found")
+	}
+	return albums, nil
+}
+
+func (s *server) searchAlbumSoso(ctx context.Context, cookieStr, keyword string, size int) ([]albumItem, error) {
 	apiURL := "http://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp?" + urlEnc(
 		"format", "json", "p", "1", "n", "10", "w", keyword, "t", "8",
 	)

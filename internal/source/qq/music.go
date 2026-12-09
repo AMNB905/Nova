@@ -2,7 +2,9 @@ package qq
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"strings"
 	"time"
 )
@@ -49,10 +51,13 @@ func defaultVkeyComm() vkeyComm {
 }
 
 // qualityMap is the full prefix -> extension table, order preserved like PHP.
+// qualityMapKeys lists download prefixes in preference order: lossless first,
+// then mp3/m4a, and only at the very end the legacy ogg "RS0x" placeholders that
+// QQ still returns for tracks the account cannot play in full.
 var qualityMapKeys = []string{
 	"AI00", "Q001", "Q000", "F000", "A000",
-	"RS03", "RS02", "RS01", "O801", "O600",
-	"M800", "C600", "C400", "M500", "C320", "C200",
+	"M800", "C600", "M500", "C400", "C320", "C200",
+	"O600", "O801", "RS03", "RS02", "RS01",
 }
 
 var qualityExt = map[string]string{
@@ -61,7 +66,7 @@ var qualityExt = map[string]string{
 	"M800": "mp3", "C600": "m4a", "C400": "m4a", "M500": "mp3", "C320": "m4a", "C200": "m4a",
 }
 
-var nonVipPrefixes = []string{"M800", "M500", "RS02", "RS01", "RS03"}
+var nonVipPrefixes = []string{"M500", "C400", "C320", "C200", "O600", "O801", "RS02", "RS01", "RS03"}
 
 var qualityLevels = map[string][]string{
 	"flac": {"AI00", "Q001", "Q000", "F000", "A000"},
@@ -72,7 +77,123 @@ var qualityLevels = map[string][]string{
 
 var qualityOrder = []string{"flac", "320", "128", "aac"}
 
+// search prefers the desktop gateway; the legacy soso fcgi host now answers 500
+// for most networks, so it is kept only as a fallback.
 func (s *server) search(ctx context.Context, cookieStr, keyword string, limit int) ([]Song, error) {
+	if limit < 1 {
+		limit = 1
+	}
+	if limit > 60 {
+		limit = 60
+	}
+	if songs, err := s.searchMusicu(ctx, cookieStr, keyword, limit); err == nil && len(songs) > 0 {
+		return songs, nil
+	}
+	return s.searchSoso(ctx, cookieStr, keyword, limit)
+}
+
+func (s *server) searchMusicu(ctx context.Context, cookieStr, keyword string, limit int) ([]Song, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		songs, retry, err := s.searchMusicuOnce(ctx, cookieStr, keyword, limit)
+		if err == nil && len(songs) > 0 {
+			return songs, nil
+		}
+		if !retry || attempt == 1 {
+			return songs, err
+		}
+		// QQ 网关对突发请求会回 2001/500003（限流），短暂退避后重试一次。
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return nil, errParse("qq search failed")
+}
+
+func (s *server) searchMusicuOnce(ctx context.Context, cookieStr, keyword string, limit int) ([]Song, bool, error) {
+	payload := jsonBody(objOf(
+		"comm", objOf("ct", 19, "cv", 1859, "uin", "0"),
+		"req", objOf(
+			"module", "music.search.SearchCgiService",
+			"method", "DoSearchForQQMusicDesktop",
+			"param", objOf(
+				"num_per_page", limit, "page_num", 1,
+				"query", keyword, "search_type", 0,
+			),
+		),
+	))
+	headers := map[string]string{
+		"User-Agent":   uaIPhone,
+		"Referer":      "http://y.qq.com",
+		"Content-Type": "application/json",
+	}
+	setCookieHeader(headers, cookieStr)
+	body, err := s.post(ctx, "https://u.y.qq.com/cgi-bin/musicu.fcg", payload, headers)
+	if err != nil {
+		return nil, false, err
+	}
+	res, ok := decodeObj(body)
+
+	if !ok {
+		return nil, false, errParse("qq search json parse error")
+	}
+	req := jobj(res.get("req"))
+	if code := jint(req.get("code")); code != 0 {
+		retry := code == 2001 || code == 500003
+		return nil, retry, errParse("qq search gateway error: code=" + itoa64(code))
+	}
+
+	isVip, err := s.isVipAccount(ctx, cookieStr)
+	if err != nil {
+		return nil, false, err
+	}
+
+	songs := make([]Song, 0, limit)
+	for _, it := range jarr(jobj(jobj(jobj(req.get("data")).get("body")).get("song")).get("list")) {
+		item := jobj(it)
+		if item == nil {
+			continue
+		}
+		if !isVip && jloose1(jobj(item.get("pay")).get("payplay")) {
+			continue
+		}
+		artistNames := make([]string, 0, 2)
+		for _, sv := range jarr(item.get("singer")) {
+			artistNames = append(artistNames, jstr(jobj(sv).get("name")))
+		}
+		album := jobj(item.get("album"))
+		albumMid := jstr(album.get("mid"))
+		cover := ""
+		if albumMid != "" {
+			cover = songCover(albumMid)
+		}
+		file := jobj(item.get("file"))
+		size, bitrate := pickQuality(
+			jint(file.get("size_flac")),
+			jint(file.get("size_320mp3")),
+			jint(file.get("size_128mp3")),
+			jint(item.get("interval")),
+		)
+		song := newSong()
+		song.ID = jstr(item.get("mid"))
+		song.Name = jstr(item.get("name"))
+		song.Artist = strings.Join(artistNames, "、")
+		song.Album = jstr(album.get("name"))
+		song.Duration = int(jint(item.get("interval")))
+		song.Size = size
+		song.Bitrate = bitrate
+		song.Cover = cover
+		song.CoverSmall = smallCover(cover)
+		song.Link = "https://y.qq.com/n/ryqq/songDetail/" + song.ID
+		song.Extra.o.set("songmid", song.ID)
+		song.Extra.o.set("song_id", strOrZero(item.get("id")))
+		songs = append(songs, song)
+	}
+	return songs, false, nil
+}
+
+func (s *server) searchSoso(ctx context.Context, cookieStr, keyword string, limit int) ([]Song, error) {
 	if limit < 1 {
 		limit = 1
 	}
@@ -368,23 +489,91 @@ func (s *server) getDownloadURL(ctx context.Context, cookieStr string, song Song
 	if err != nil {
 		return "", err
 	}
+
 	result, ok := decodeObj(body)
 	if !ok {
 		return "", errParse("qq geturl json parse error")
 	}
+
 	infos := jarr(jobj(jobj(result.get("req_1")).get("data")).get("midurlinfo"))
-	for _, expected := range filenames {
+	if u := s.pickPlayableURL(ctx, jobj(jobj(result.get("req_1")).get("data")), infos, prefixes); u != "" {
+		return u, nil
+	}
+	return "", errParse("no playable url for this account (vip or region restricted)")
+}
+
+// pickPlayableURL walks the quality chain and returns the first link that really
+// answers a range probe: QQ hands out purl values that point at files which no
+// longer exist (the "RS02…ogg" placeholder), so a strung prefix is not enough.
+func (s *server) pickPlayableURL(ctx context.Context, data *OObj, infos []any, prefixes []string) string {
+	host := cdnHost(data)
+	tried := 0
+	seen := map[string]bool{}
+	for _, prefix := range prefixes {
 		for _, iv := range infos {
 			info := jobj(iv)
 			if info == nil {
 				continue
 			}
-			if jstr(info.get("filename")) == expected && !jempty(info.get("purl")) {
-				return "https://ws.stream.qqmusic.qq.com/" + jstr(info.get("purl")), nil
+			purl := jstr(info.get("purl"))
+			if purl == "" || seen[purl] {
+				continue
+			}
+			if !strings.HasPrefix(jstr(info.get("filename")), prefix) {
+				continue
+			}
+			seen[purl] = true
+			tried++
+			u := host + purl
+			if s.probeAudioURLWithin(ctx, u, 4*time.Second) {
+				return u
+			}
+			if tried >= 3 {
+				return ""
 			}
 		}
 	}
-	return "", errParse("no valid download url found or vip required")
+	return ""
+}
+
+// cdnHost picks the streaming host advertised by QQ (sip), falling back to the
+// classic one when the gateway omits the list.
+func cdnHost(data *OObj) string {
+	for _, iv := range jarr(data.get("sip")) {
+		s := jstr(iv)
+		if s == "" {
+			continue
+		}
+		if !strings.HasSuffix(s, "/") {
+			s += "/"
+		}
+		return s
+	}
+	return "https://ws.stream.qqmusic.qq.com/"
+}
+
+// pickPurlURL matches vkey results by quality prefix, not by exact filename:
+// QQ now answers with a shortened name ("M500<mid>.mp3") while the request used
+// "<prefix><mid><mid>.<ext>", so equality checks silently dropped every valid
+// link and fell through to the dead "RS02" placeholder.
+func pickPurlURL(data *OObj, infos []any, prefixes []string) string {
+	host := cdnHost(data)
+	for _, prefix := range prefixes {
+		for _, iv := range infos {
+			info := jobj(iv)
+			if info == nil {
+				continue
+			}
+			purl := jstr(info.get("purl"))
+			if purl == "" {
+				continue
+			}
+			if strings.HasPrefix(jstr(info.get("filename")), prefix) {
+				return host + purl
+			}
+		}
+	}
+	return ""
 }
 
 func (s *server) getAllQualityURLs(ctx context.Context, cookieStr string, song Song) (map[string]string, error) {
@@ -442,17 +631,11 @@ func (s *server) getAllQualityURLs(ctx context.Context, cookieStr string, song S
 		return nil, errParse("qq geturl json parse error")
 	}
 	infos := jarr(jobj(jobj(result.get("req_1")).get("data")).get("midurlinfo"))
+	data := jobj(jobj(result.get("req_1")).get("data"))
 	urlMap := map[string]string{}
-	for i, prefix := range prefixes {
-		for _, iv := range infos {
-			info := jobj(iv)
-			if info == nil {
-				continue
-			}
-			if jstr(info.get("filename")) == filenames[i] && !jempty(info.get("purl")) {
-				urlMap[prefix] = "https://ws.stream.qqmusic.qq.com/" + jstr(info.get("purl"))
-				break
-			}
+	for _, prefix := range prefixes {
+		if u := pickPurlURL(data, infos, []string{prefix}); u != "" {
+			urlMap[prefix] = u
 		}
 	}
 	return urlMap, nil
@@ -460,6 +643,10 @@ func (s *server) getAllQualityURLs(ctx context.Context, cookieStr string, song S
 
 // probeAudioURL mirrors QQMusic::probeAudioURL (range probe, 8s timeout).
 func (s *server) probeAudioURL(ctx context.Context, url string) bool {
+	return s.probeAudioURLWithin(ctx, url, 8*time.Second)
+}
+
+func (s *server) probeAudioURLWithin(ctx context.Context, url string, timeout time.Duration) bool {
 	if url == "" {
 		return false
 	}
@@ -469,7 +656,7 @@ func (s *server) probeAudioURL(ctx context.Context, url string) bool {
 		"User-Agent": "Mozilla/5.0 (Linux; Android 15) Chrome/119 Mobile",
 		// CDN 对伪造的 X-Forwarded-For / X-Real-IP 会返回非 200（表现为「全部音质不可用」），
 		// 与 PHP probeAudioURL（裸 curl，不带假 IP 头）保持一致：探测走真实来源 IP。
-	}, true, 8*time.Second, false)
+	}, true, timeout, false)
 	if err != nil {
 		return false
 	}
@@ -657,9 +844,26 @@ func (s *server) isVipAccount(ctx context.Context, cookieStr string) (bool, erro
 	if cookieStr == "" {
 		return false, nil
 	}
+	// 会员状态变一次是分钟级的事，缓存 10 分钟，省掉每次搜索/取链接都打一次网关。
+	cacheKey := "qq:vip:" + shortHash(cookieStr)
+	if s.d.KV != nil {
+		if v, err := s.d.KV.Get(ctx, cacheKey); err == nil && v != "" {
+			return v == "1", nil
+		}
+	}
+	vip := s.detectVip(ctx, cookieStr)
+	if s.d.KV != nil {
+		_ = s.d.KV.Set(ctx, cacheKey, map[bool]string{true: "1", false: "0"}[vip], 10*time.Minute)
+	}
+	return vip, nil
+}
+
+func (s *server) detectVip(ctx context.Context, cookieStr string) bool {
 	guid := randomDigits()
 	const songMID = "004YZbkL2MNHoY"
-	filename := "M500" + songMID + songMID + ".mp3"
+	// 用 FLAC 探针判断会员：普通用户对 M500 也常有 purl（可播放的低清），
+	// 以前用 M500 判断导致所有人都被当成会员，进而优先拿到失效的 RS02 占位链接。
+	filename := "F000" + songMID + songMID + ".flac"
 	payload := jsonBody(vkeyBody{
 		Comm: defaultVkeyComm(),
 		Req1: vkeyReq{
@@ -684,21 +888,22 @@ func (s *server) isVipAccount(ctx context.Context, cookieStr string) (bool, erro
 	setCookieHeader(headers, cookieStr)
 	body, err := s.post(ctx, "https://u.y.qq.com/cgi-bin/musicu.fcg", payload, headers)
 	if err != nil {
-		return false, err
+		return false
 	}
 	result, ok := decodeObj(body)
 	if !ok {
-		return false, errParse("qq vip check json parse error")
+		return false
 	}
 	req1 := jobj(result.get("req_1"))
 	infos := jarr(jobj(req1.get("data")).get("midurlinfo"))
-	if len(infos) > 0 {
-		if !jempty(jobj(infos[0]).get("purl")) {
-			return true, nil
-		}
+	if len(infos) > 0 && !jempty(jobj(infos[0]).get("purl")) {
+		return true
 	}
-	if code := jint(req1.get("code")); code != 0 {
-		return false, errParse("api returned error code: " + itoa64(code))
-	}
-	return false, nil
+	return false
+}
+
+// shortHash gives a stable short key for cache namespacing.
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
 }

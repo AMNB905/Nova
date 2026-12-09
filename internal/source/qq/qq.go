@@ -342,7 +342,7 @@ func (s *server) handleQualities(w http.ResponseWriter, r *http.Request) {
 		{"aac", "流畅", "m4a", []string{"C400", "C320", "C200"}},
 	}
 	result := make([]qualityTier, len(prefixes)+1)
-	var wg = make(chan struct{}, len(prefixes)+1)
+	var wg = make(chan struct{}, len(prefixes))
 	for i, t := range prefixes {
 		result[i] = qualityTier{Quality: t.quality, Label: t.label, Ext: t.ext}
 		url := ""
@@ -359,17 +359,18 @@ func (s *server) handleQualities(w http.ResponseWriter, r *http.Request) {
 			}
 		}(i, url)
 	}
-	var autoURL string
-	go func() {
-		defer func() { wg <- struct{}{} }()
-		if u, err := s.getDownloadURL(ctx, cookieStr, song, "auto"); err == nil {
-			autoURL = u
-		}
-	}()
-	for i := 0; i < len(prefixes)+1; i++ {
+	for i := 0; i < len(prefixes); i++ {
 		<-wg
 	}
-	result[len(prefixes)] = qualityTier{Quality: "auto", Label: "自动", Ext: "auto", Available: autoURL != "" && s.probeAudioURL(ctx, autoURL)}
+	// 「自动」可播 = 任一档可播，无需再单独探一次，避免重复串行探测拖慢接口。
+	autoAvailable := false
+	for _, t := range result[:len(prefixes)] {
+		if t.Available {
+			autoAvailable = true
+			break
+		}
+	}
+	result[len(prefixes)] = qualityTier{Quality: "auto", Label: "自动", Ext: "auto", Available: autoAvailable}
 	httpx.OK0(w, objOf("songs", result))
 }
 
