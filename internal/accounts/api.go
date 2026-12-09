@@ -154,6 +154,7 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"chat-send":          h.handleChatSend,
 		"chat-history":       h.handleChatHistory,
 		"chat-read":          h.handleChatRead,
+		"chat-recall":        h.handleChatRecall,
 		"social-notify":      h.handleSocialNotify,
 		"voice-upload":       h.handleVoiceUpload,
 		"room-invite":        h.handleRoomInvite,

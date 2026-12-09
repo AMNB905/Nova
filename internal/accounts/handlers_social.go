@@ -3,10 +3,12 @@ package accounts
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -467,8 +469,8 @@ func (h *handler) handleSocialNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.ok(w, r, map[string]any{
-		"unreadTotal":   unreadTotal,
-		"conversations": conversations,
+		"unreadTotal":    unreadTotal,
+		"conversations":  conversations,
 		"friendRequests": requests,
 	})
 }
@@ -609,13 +611,15 @@ func (h *handler) handleChatSend(w http.ResponseWriter, r *http.Request) {
 	if song != nil {
 		songArg = string(jsonBytes(song))
 	}
-	if _, err := tx.ExecContext(ctx,
+	res, err := tx.ExecContext(ctx,
 		`INSERT INTO messages (conv_id, from_uid, to_uid, from_name, from_avatar, text, ts, song, kind, media_url, duration)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		cid, me.uid, target.uid, displayNickname(me), me.avatar, text, ts, songArg, kind, mediaURL, duration); err != nil {
+		cid, me.uid, target.uid, displayNickname(me), me.avatar, text, ts, songArg, kind, mediaURL, duration)
+	if err != nil {
 		h.failInternal(w, r, err)
 		return
 	}
+	messageID, _ := res.LastInsertId()
 	// Keep the last 200 messages of the conversation.
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM messages WHERE conv_id = ? AND id NOT IN (
@@ -648,7 +652,88 @@ func (h *handler) handleChatSend(w http.ResponseWriter, r *http.Request) {
 		h.failInternal(w, r, err)
 		return
 	}
-	h.ok(w, r, map[string]any{"ts": ts})
+	h.ok(w, r, map[string]any{"ts": ts, "messageId": messageID})
+}
+
+// chatRecallWindow 是私聊可撤回时限，与主流 IM 一致：发出后 2 分钟内。
+const chatRecallWindow = 2 * time.Minute
+
+// handleChatRecall 撤回自己发出的某条私聊。撤回后原文、歌曲、语音地址都会被清空，
+// 只留一个 recalled 标记，客户端渲染成「你撤回了一条消息」。
+func (h *handler) handleChatRecall(w http.ResponseWriter, r *http.Request) {
+	me := h.requireUser(w, r)
+	if me == nil {
+		return
+	}
+	input, ok := h.readBody(w, r)
+	if !ok {
+		return
+	}
+	target := h.findUserOr404(w, r, str(input, "toUsername"))
+	if target == nil {
+		return
+	}
+	messageID := int64(intValOf(input, "messageId"))
+	if messageID <= 0 {
+		h.fail(w, r, http.StatusBadRequest, "messageId 不合法")
+		return
+	}
+	ctx := r.Context()
+	cid := convID(me.uid, target.uid)
+	var ts int64
+	var recalled int
+	err := h.db.QueryRowContext(ctx,
+		"SELECT ts, recalled FROM messages WHERE id = ? AND conv_id = ? AND from_uid = ?",
+		messageID, cid, me.uid).Scan(&ts, &recalled)
+	if errors.Is(err, sql.ErrNoRows) {
+		h.fail(w, r, http.StatusNotFound, "消息不存在或已过期")
+		return
+	}
+	if err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	if recalled != 0 {
+		h.ok(w, r, map[string]any{"recalled": true, "messageId": messageID})
+		return
+	}
+	if time.Since(time.Unix(ts, 0)) > chatRecallWindow {
+		h.fail(w, r, http.StatusBadRequest, "超过 2 分钟，无法撤回")
+		return
+	}
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE messages SET recalled = 1, text = '', song = NULL, kind = 'text', media_url = '', duration = 0
+		 WHERE id = ? AND conv_id = ? AND from_uid = ?`,
+		messageID, cid, me.uid); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	// 会话列表的「最后一条」如果就是这条，跟着换成本地化的撤回提示。
+	for _, row := range []struct {
+		owner *userRow
+		text  string
+	}{
+		{me, "你撤回了一条消息"},
+		{target, "对方撤回了一条消息"},
+	} {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE conversations SET last_text = ? WHERE owner_uid = ? AND conv_id = ? AND last_ts <= ?`,
+			row.text, row.owner.uid, cid, ts); err != nil {
+			h.failInternal(w, r, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
+	h.ok(w, r, map[string]any{"recalled": true, "messageId": messageID})
 }
 
 func (h *handler) handleChatHistory(w http.ResponseWriter, r *http.Request) {
@@ -687,7 +772,7 @@ func (h *handler) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 	cid := convID(me.uid, target.uid)
-	query := `SELECT from_uid, to_uid, from_name, from_avatar, text, ts, song, kind, media_url, duration
+	query := `SELECT id, from_uid, to_uid, from_name, from_avatar, text, ts, song, kind, media_url, duration, recalled
 		FROM messages WHERE conv_id = ?`
 	args := []any{cid}
 	if before > 0 {
@@ -704,21 +789,27 @@ func (h *handler) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	var reversed []map[string]any
 	for rows.Next() {
+		var id int64
 		var fromUID, toUID, fromName, fromAvatar, text, kind, mediaURL string
 		var ts int64
-		var duration int
+		var duration, recalled int
 		var songRaw []byte
-		if err := rows.Scan(&fromUID, &toUID, &fromName, &fromAvatar, &text, &ts, &songRaw, &kind, &mediaURL, &duration); err != nil {
+		if err := rows.Scan(&id, &fromUID, &toUID, &fromName, &fromAvatar, &text, &ts, &songRaw, &kind, &mediaURL, &duration, &recalled); err != nil {
 			h.failInternal(w, r, err)
 			return
 		}
 		item := map[string]any{
+			"id":         id,
 			"fromUid":    fromUID,
 			"toUid":      toUID,
 			"fromName":   fromName,
 			"fromAvatar": fromAvatar,
 			"text":       text,
 			"ts":         ts,
+		}
+		if recalled != 0 {
+			item["recalled"] = true
+			item["text"] = ""
 		}
 		if song := jsonMap(songRaw); song != nil {
 			item["song"] = song
@@ -1140,3 +1231,4 @@ func (h *handler) handleVisit(w http.ResponseWriter, r *http.Request) {
 	}
 	h.ok(w, r, map[string]any{"visits": count})
 }
+

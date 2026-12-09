@@ -33,6 +33,14 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 	).Scan(&nicknameIndexed); err == nil && nicknameIndexed == 0 {
 		_, _ = db.ExecContext(ctx, `ALTER TABLE users ADD KEY idx_users_nickname (nickname)`)
 	}
+	// 私聊撤回：老库 messages 没这列，幂等补上，失败不阻塞启动。
+	var recalledColumn int
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM information_schema.columns
+		 WHERE table_schema = DATABASE() AND table_name = 'messages' AND column_name = 'recalled'`,
+	).Scan(&recalledColumn); err == nil && recalledColumn == 0 {
+		_, _ = db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN recalled TINYINT NOT NULL DEFAULT 0`)
+	}
 	return nil
 }
 
@@ -226,6 +234,7 @@ var schemaStatements = []string{
 		kind VARCHAR(16) NOT NULL DEFAULT 'text',
 		media_url VARCHAR(1024) NOT NULL DEFAULT '',
 		duration INT NOT NULL DEFAULT 0,
+		recalled TINYINT NOT NULL DEFAULT 0,
 		PRIMARY KEY (id),
 		KEY idx_messages_conv_ts (conv_id, ts, id)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
