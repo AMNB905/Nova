@@ -31,7 +31,22 @@ const (
 	listenMaxQueue    = 200
 	listenChatKeep    = 120
 	listenChatShow    = 60
+	// listenStaleSwitchGuardMs：切歌后这段时间内不接受「切回刚才那首」的上行。
+	listenStaleSwitchGuardMs = 3_000
 )
+
+// listenStaleBack 判断这次上行是不是「刚切走又切回来」的迟到请求。
+// 客户端切歌的一瞬间，上一次 push 可能还带着上一首在网络上飞；落到服务端时
+// 房间已经换歌了，照收就会把全房拽回上一首（用户反馈的「一切歌就跳回去」）。
+func listenStaleBack(room *listenRoom, key string, nowMs int64) bool {
+	if room == nil || key == "" || room.PrevSongKey != key {
+		return false
+	}
+	if room.LastSwitchMs <= 0 {
+		return false
+	}
+	return nowMs-room.LastSwitchMs < listenStaleSwitchGuardMs
+}
 
 // listenSong 是队列里的一首歌，字段名与客户端一致。
 type listenSong struct {
@@ -89,6 +104,10 @@ type listenRoom struct {
 	// MemberSeconds/MemberCount 是成员在本房的收听时长与切歌次数。
 	MemberSeconds map[string]int64 `json:"memberSeconds,omitempty"`
 	MemberCount   map[string]int   `json:"memberCount,omitempty"`
+	// 0.7.78：切歌防抖。PrevSongKey 是刚切走的那首，LastSwitchMs 是切歌时刻。
+	// 客户端切歌瞬间「还在路上」的那次上行会带着上一首到达，这里挡掉，避免全房被拽回去。
+	PrevSongKey  string `json:"prevSongKey,omitempty"`
+	LastSwitchMs int64  `json:"lastSwitchMs,omitempty"`
 }
 
 // ensureStats 保证统计用的 map 都已经初始化（老房间从 listen.json 反序列化时是 nil）。
@@ -813,6 +832,10 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 		controller = room.HostUID
 	}
 	switched := false
+	prevKey := ""
+	if prev := room.currentSong(); prev != nil {
+		prevKey = prev.key()
+	}
 	// 换歌只有房主（或当前控制者）能改：否则谁都能把全房的歌顶掉。
 	if song := parseListenSong(input["song"]); song != nil && (me.uid == controller || me.uid == room.HostUID) {
 		if len(room.Queue) == 0 {
@@ -828,21 +851,28 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 					break
 				}
 			}
+			// 刚切走 3 秒内又收到「切回刚才那首」：多半是切歌瞬间还在路上的旧上行，
+			// 收下就会把全房拽回上一首（用户反馈的「一切歌就跳回去」）。
+			staleBack := listenStaleBack(room, song.key(), nowMs)
 			switch {
+			case staleBack:
+				// 丢掉，房间保持不动
 			case idx >= 0 && idx != room.QueueIndex:
 				// 换到队列里另一首 → 重置进度，并由切歌的人接管进度锚点
 				room.QueueIndex = idx
 				room.PositionMs = positionMs
 				switched = true
 			case idx < 0:
-				room.Queue = append(room.Queue, *song)
-				room.QueueIndex = len(room.Queue) - 1
-				room.PositionMs = positionMs
-				switched = true
+				// 队列里没有这首：是客户端手里的旧状态（歌被删/被替掉了）。
+				// 以前这里会 append 进去，于是「删掉的歌」被一次上行复活并顶掉当前曲目。
 			}
 		}
 	}
 	if switched {
+		if prevKey != "" {
+			room.PrevSongKey = prevKey
+		}
+		room.LastSwitchMs = nowMs
 		room.ControllerUID = me.uid
 		room.PushedAtMs = nowMs
 		room.countPlay(room.currentSong(), me.uid)
@@ -955,6 +985,7 @@ func (h *handler) listenRemoveSong(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	removedCurrent := index == room.QueueIndex
+	removedKey := room.Queue[index].key()
 	room.Queue = append(room.Queue[:index], room.Queue[index+1:]...)
 	switch {
 	case len(room.Queue) == 0:
@@ -964,6 +995,8 @@ func (h *handler) listenRemoveSong(w http.ResponseWriter, r *http.Request) {
 	case index < room.QueueIndex:
 		room.QueueIndex--
 	case removedCurrent:
+		room.PrevSongKey = removedKey
+		room.LastSwitchMs = time.Now().UnixMilli()
 		// 删掉了正在播的这首：顺位接上下一首，进度归零，由房主重新掌舵
 		if room.QueueIndex > len(room.Queue)-1 {
 			room.QueueIndex = len(room.Queue) - 1
@@ -1068,6 +1101,10 @@ func (h *handler) listenSkip(w http.ResponseWriter, r *http.Request) {
 	}
 	if index != room.QueueIndex || !room.Playing {
 		// 真的换歌才重置进度；「点当前这首加入」不能把全房间的进度打回 0。
+		if prev := room.currentSong(); prev != nil && prev.key() != room.Queue[index].key() {
+			room.PrevSongKey = prev.key()
+		}
+		room.LastSwitchMs = time.Now().UnixMilli()
 		room.QueueIndex = index
 		room.PositionMs = 0
 		room.Playing = true
