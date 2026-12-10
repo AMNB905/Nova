@@ -191,6 +191,7 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"listen-reorder":       h.listenReorder,
 		"listen-skip":          h.listenSkip,
 		"listen-forcefollow":   h.listenForceFollow,
+	"listen-heartbeat":     h.listenHeartbeat,
 		"listen-invite":        h.listenInvite,
 		"listen-invite-handle": h.listenInviteHandle,
 		"listen-list":          h.listenList,

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -54,6 +55,13 @@ type listenChatMsg struct {
 	TS     int64  `json:"ts"`
 }
 
+// listenPlayEntry 是本房「这首歌被切到过几次」的计数（统计页热门排行用）。
+type listenPlayEntry struct {
+	Source string `json:"source"`
+	Title  string `json:"title"`
+	Count  int    `json:"count"`
+}
+
 type listenRoom struct {
 	Code          string          `json:"code"`
 	Name          string          `json:"name"`
@@ -71,6 +79,102 @@ type listenRoom struct {
 	ControllerUID string          `json:"controllerUid"`
 	Chat          []listenChatMsg `json:"chat"`
 	ChatSeq       int             `json:"chatSeq"`
+	// 0.7.77：统计与在线状态（对齐旧版 PHP 一起听的口径）。
+	// TotalDuration 是本房累计收听秒数（由成员心跳 incr 累加），TotalCount 是累计「切到一首歌」次数。
+	TotalDuration int64                       `json:"totalDuration"`
+	TotalCount    int                         `json:"totalCount"`
+	PlayLog       map[string]*listenPlayEntry `json:"playLog,omitempty"`
+	// MemberSeen 记录每个成员最后一次活跃时刻（Unix 毫秒）；30 秒内算在线。
+	MemberSeen map[string]int64 `json:"memberSeen,omitempty"`
+	// MemberSeconds/MemberCount 是成员在本房的收听时长与切歌次数。
+	MemberSeconds map[string]int64 `json:"memberSeconds,omitempty"`
+	MemberCount   map[string]int   `json:"memberCount,omitempty"`
+}
+
+// ensureStats 保证统计用的 map 都已经初始化（老房间从 listen.json 反序列化时是 nil）。
+func (r *listenRoom) ensureStats() {
+	if r.PlayLog == nil {
+		r.PlayLog = map[string]*listenPlayEntry{}
+	}
+	if r.MemberSeen == nil {
+		r.MemberSeen = map[string]int64{}
+	}
+	if r.MemberSeconds == nil {
+		r.MemberSeconds = map[string]int64{}
+	}
+	if r.MemberCount == nil {
+		r.MemberCount = map[string]int{}
+	}
+}
+
+// markSeen 记一次活跃（成员拉状态或心跳都会走到这里）。
+func (r *listenRoom) markSeen(uid string) {
+	if uid == "" {
+		return
+	}
+	r.ensureStats()
+	r.MemberSeen[uid] = time.Now().UnixMilli()
+}
+
+// countPlay 记一次「切到某首歌」：本房排行 +1，并给切歌的人加一次收听计数。
+func (r *listenRoom) countPlay(song *listenSong, byUID string) {
+	if song == nil {
+		return
+	}
+	r.ensureStats()
+	key := song.key()
+	entry := r.PlayLog[key]
+	if entry == nil {
+		entry = &listenPlayEntry{Source: song.Source}
+		r.PlayLog[key] = entry
+	}
+	if entry.Source == "" {
+		entry.Source = song.Source
+	}
+	if title := strings.TrimSpace(song.Name + " - " + song.Artist); title != "" && title != "-" {
+		entry.Title = strings.Trim(title, " -")
+	}
+	entry.Count++
+	r.TotalCount++
+	if byUID != "" {
+		r.MemberCount[byUID]++
+	}
+}
+
+// addListenSeconds 累加收听时长（心跳上报的秒数，单次最多 15 秒，防止一夜挂机刷出天文数字）。
+func (r *listenRoom) addListenSeconds(uid string, incr int64) {
+	if incr <= 0 {
+		return
+	}
+	if incr > 15 {
+		incr = 15
+	}
+	r.ensureStats()
+	r.MemberSeconds[uid] += incr
+	r.TotalDuration += incr
+}
+
+// listenOnline 判断成员是否在线（30 秒内有活跃）。
+func listenOnline(seenMs int64) bool {
+	return seenMs > 0 && time.Now().UnixMilli()-seenMs < 30_000
+}
+
+// listenDurationText 把秒数格式化成「1小时2分」这种中文短句。
+func listenDurationText(sec int64) string {
+	if sec <= 0 {
+		return "0秒"
+	}
+	h := sec / 3600
+	m := (sec % 3600) / 60
+	s := sec % 60
+	switch {
+	case h > 0:
+		return strconv.FormatInt(h, 10) + "小时" + strconv.FormatInt(m, 10) + "分"
+	case m > 0:
+		return strconv.FormatInt(m, 10) + "分" + strconv.FormatInt(s, 10) + "秒"
+	default:
+		return strconv.FormatInt(s, 10) + "秒"
+	}
 }
 
 type listenInvite struct {
@@ -298,13 +402,26 @@ func newListenCode(store *listenStore) string {
 
 // roomView 组装返回给客户端的房间结构（成员资料实时从 users 表取）。
 func (h *handler) roomView(ctx context.Context, room *listenRoom) map[string]any {
+	room.ensureStats()
 	members := make([]any, 0, len(room.Members))
 	for _, uid := range room.Members {
 		summary, _ := h.listenUserSummary(ctx, uid)
 		if summary == nil {
 			continue
 		}
-		members = append(members, summary)
+		// 复制一份再加统计字段：summary 是 30 秒缓存的对象，直接写会把「在线/时长」
+		// 固化到缓存里，后面所有房间都读到同一个人的旧数值。
+		entry := make(map[string]any, len(summary)+5)
+		for k, v := range summary {
+			entry[k] = v
+		}
+		seen := room.MemberSeen[uid]
+		entry["online"] = listenOnline(seen)
+		entry["lastSeen"] = seen
+		entry["listenSeconds"] = room.MemberSeconds[uid]
+		entry["listenCount"] = room.MemberCount[uid]
+		entry["isHost"] = uid == room.HostUID
+		members = append(members, entry)
 	}
 	hostName := ""
 	if _, name := h.listenUserSummary(ctx, room.HostUID); name != "" {
@@ -360,6 +477,47 @@ func (h *handler) roomView(ctx context.Context, room *listenRoom) map[string]any
 		"serverNowMs": time.Now().UnixMilli(),
 		"chat":        chat,
 		"chatSeq":     room.ChatSeq,
+		"stats":       listenStatsView(room),
+	}
+}
+
+// listenStatsView 组装本房统计：累计收听时长/切歌次数 + 热门排行（最多 20 首）。
+func listenStatsView(room *listenRoom) map[string]any {
+	room.ensureStats()
+	rank := make([]map[string]any, 0, len(room.PlayLog))
+	for key, entry := range room.PlayLog {
+		if entry == nil || entry.Count <= 0 {
+			continue
+		}
+		id, source := key, entry.Source
+		if i := strings.Index(key, "|"); i >= 0 {
+			id, source = key[:i], key[i+1:]
+		}
+		if source == "" {
+			source = "qq"
+		}
+		title := entry.Title
+		if title == "" {
+			title = "#" + id
+		}
+		rank = append(rank, map[string]any{
+			"source":    source,
+			"id":        id,
+			"title":     title,
+			"playCount": entry.Count,
+		})
+	}
+	sort.SliceStable(rank, func(i, j int) bool {
+		return intVal(rank[i]["playCount"]) > intVal(rank[j]["playCount"])
+	})
+	if len(rank) > 20 {
+		rank = rank[:20]
+	}
+	return map[string]any{
+		"totalDuration":     room.TotalDuration,
+		"totalDurationText": listenDurationText(room.TotalDuration),
+		"totalCount":        room.TotalCount,
+		"rank":              rank,
 	}
 }
 
@@ -458,6 +616,8 @@ func (h *handler) listenCreate(w http.ResponseWriter, r *http.Request) {
 	if len(queue) > 0 {
 		room.Playing = true
 	}
+	room.countPlay(room.currentSong(), me.uid)
+	room.markSeen(me.uid)
 	store.Rooms[code] = room
 	if err := h.writeListenStore(store); err != nil {
 		h.failInternal(w, r, err)
@@ -501,6 +661,7 @@ func (h *handler) listenJoin(w http.ResponseWriter, r *http.Request) {
 		room.touch()
 	}
 	room.UpdatedAt = listenNowISO()
+	room.markSeen(me.uid)
 	if err := h.writeListenStore(store); err != nil {
 		h.failInternal(w, r, err)
 		return
@@ -567,6 +728,7 @@ func (h *handler) listenState(w http.ResponseWriter, r *http.Request) {
 	// 拉状态即活跃信号：刷新心跳，但只在真正需要时落盘（每 30 秒最多一次），
 	// 否则 5 个人轮询就是每秒重写整份 listen.json。
 	room.UpdatedAt = listenNowISO()
+	room.markSeen(me.uid)
 	if pruned || time.Since(h.listenSavedAt) > 30*time.Second {
 		if err := h.writeListenStore(store); err != nil {
 			h.failInternal(w, r, err)
@@ -683,6 +845,7 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 	if switched {
 		room.ControllerUID = me.uid
 		room.PushedAtMs = nowMs
+		room.countPlay(room.currentSong(), me.uid)
 		// 换歌的人就是新的锚点：进度和播放态都按他的来。
 		// （以前这里不动 Playing，房主自动接下一首后房间可能还停在「暂停」，
 		//   全房下一轮就跟着被暂停——「莫名暂停」的另一半根因。）
@@ -755,6 +918,7 @@ func (h *handler) listenAddSong(w http.ResponseWriter, r *http.Request) {
 			room.Playing = true
 			room.PushedAtMs = time.Now().UnixMilli()
 			room.ControllerUID = room.HostUID
+			room.countPlay(room.currentSong(), me.uid)
 		}
 		added = true
 	}
@@ -808,6 +972,7 @@ func (h *handler) listenRemoveSong(w http.ResponseWriter, r *http.Request) {
 		room.Playing = true
 		room.PushedAtMs = time.Now().UnixMilli()
 		room.ControllerUID = room.HostUID
+		room.countPlay(room.currentSong(), me.uid)
 	}
 	room.touch()
 	if err := h.writeListenStore(store); err != nil {
@@ -907,6 +1072,7 @@ func (h *handler) listenSkip(w http.ResponseWriter, r *http.Request) {
 		room.PositionMs = 0
 		room.Playing = true
 		room.PushedAtMs = time.Now().UnixMilli()
+		room.countPlay(room.currentSong(), me.uid)
 	}
 	room.ControllerUID = room.HostUID
 	room.touch()
@@ -940,6 +1106,37 @@ func (h *handler) listenForceFollow(w http.ResponseWriter, r *http.Request) {
 	}
 	room.ForceFollow = true
 	room.touch()
+	h.out(w, r, http.StatusOK, map[string]any{"code": 0, "room": h.roomView(ctx, room)})
+}
+
+// listenHeartbeat 是 0.7.77 新增的收听心跳：成员每隔几秒上报「这段时间听了几秒」，
+// 用来做成员在线状态与本房累计收听时长/次数统计（对齐旧版 PHP 一起听的口径）。
+// 心跳本身不参与播放控制——进度锚点只认 listen-push，避免心跳把房间进度拖着走。
+func (h *handler) listenHeartbeat(w http.ResponseWriter, r *http.Request) {
+	me := h.requireUser(w, r)
+	if me == nil {
+		return
+	}
+	input, ok := h.readBody(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	h.listenMu.Lock()
+	defer h.listenMu.Unlock()
+	store := h.readListenStore()
+	pruneListen(store)
+	room := h.roomForMember(w, r, store, listenRoomCode(input), me, true)
+	if room == nil {
+		return
+	}
+	room.addListenSeconds(me.uid, int64(intVal(input["incr"])))
+	room.markSeen(me.uid)
+	room.UpdatedAt = listenNowISO()
+	if err := h.writeListenStore(store); err != nil {
+		h.failInternal(w, r, err)
+		return
+	}
 	h.out(w, r, http.StatusOK, map[string]any{"code": 0, "room": h.roomView(ctx, room)})
 }
 
