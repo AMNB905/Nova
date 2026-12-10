@@ -240,7 +240,6 @@ func (h *handler) listenUserSummary(ctx context.Context, uid string) (map[string
 	return summary, displayNickname(u)
 }
 
-
 func (s *listenStore) roomOfUser(uid string) *listenRoom {
 	for _, room := range s.Rooms {
 		if room.hasMember(uid) {
@@ -351,11 +350,16 @@ func (h *handler) roomView(ctx context.Context, room *listenRoom) map[string]any
 		"queueIndex":  queueIndex,
 		"positionMs":  room.PositionMs,
 		"playing":     room.Playing,
-		"forceFollow": room.ForceFollow,
+		// 0.7.76：跟听不再有开关，全房统一跟房主。老客户端读这个字段会把开关锁成「强制」，
+		// 行为正好和新口径一致，所以这里恒定输出 true。
+		"forceFollow":   true,
 		"controllerUid": room.ControllerUID,
 		"pushedAtMs":    room.PushedAtMs,
-		"chat":          chat,
-		"chatSeq":       room.ChatSeq,
+		// 0.7.76：响应时刻（服务端时钟）。客户端据此算「锚点已经过去多久」，
+		// 不再拿本机墙上时钟去减 pushedAtMs——两端时钟差几十秒会互相拽进度。
+		"serverNowMs": time.Now().UnixMilli(),
+		"chat":        chat,
+		"chatSeq":     room.ChatSeq,
 	}
 }
 
@@ -913,6 +917,9 @@ func (h *handler) listenSkip(w http.ResponseWriter, r *http.Request) {
 	h.out(w, r, http.StatusOK, map[string]any{"code": 0, "room": h.roomView(ctx, room)})
 }
 
+// listenForceFollow 是 0.7.33 遗留的「强制跟听」开关。0.7.76 起跟听没有开关
+// （全房统一跟随房主，进度差 10 秒内算同步），这里保留接口只为让老客户端不报错：
+// 校验通过就原样返回房间，不再改任何状态。
 func (h *handler) listenForceFollow(w http.ResponseWriter, r *http.Request) {
 	me := h.requireUser(w, r)
 	if me == nil {
@@ -931,16 +938,8 @@ func (h *handler) listenForceFollow(w http.ResponseWriter, r *http.Request) {
 	if room == nil {
 		return
 	}
-	if room.HostUID != me.uid {
-		h.fail(w, r, http.StatusForbidden, "只有房主能改强制跟听")
-		return
-	}
-	room.ForceFollow = boolVal(input["force"])
+	room.ForceFollow = true
 	room.touch()
-	if err := h.writeListenStore(store); err != nil {
-		h.failInternal(w, r, err)
-		return
-	}
 	h.out(w, r, http.StatusOK, map[string]any{"code": 0, "room": h.roomView(ctx, room)})
 }
 
