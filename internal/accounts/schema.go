@@ -41,6 +41,19 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 	).Scan(&recalledColumn); err == nil && recalledColumn == 0 {
 		_, _ = db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN recalled TINYINT NOT NULL DEFAULT 0`)
 	}
+	// 主页隐私开关（0.7.81）：老库没有这三列，幂等补上，默认全开。
+	for _, col := range []string{"show_online", "show_now_playing", "show_visitors"} {
+		var exists int
+		if err := db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM information_schema.columns
+			 WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = ?`, col,
+		).Scan(&exists); err == nil && exists == 0 {
+			if _, err := db.ExecContext(ctx,
+				`ALTER TABLE users ADD COLUMN `+col+` TINYINT(1) NOT NULL DEFAULT 1`); err != nil {
+				return fmt.Errorf("accounts schema: add %s: %w", col, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -64,6 +77,9 @@ var schemaStatements = []string{
 		password_hash VARCHAR(255) NOT NULL,
 		created_at DATETIME(3) NOT NULL,
 		history_public TINYINT(1) NOT NULL DEFAULT 1,
+		show_online TINYINT(1) NOT NULL DEFAULT 1,
+		show_now_playing TINYINT(1) NOT NULL DEFAULT 1,
+		show_visitors TINYINT(1) NOT NULL DEFAULT 1,
 		netease_uid VARCHAR(32) NOT NULL DEFAULT '',
 		netease_nickname VARCHAR(64) NOT NULL DEFAULT '',
 		netease_avatar VARCHAR(1024) NOT NULL DEFAULT '',

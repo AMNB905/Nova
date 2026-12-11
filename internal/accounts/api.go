@@ -176,7 +176,9 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"history-visibility": h.handleHistoryVisibility,
 
 		// 听歌成就（App 账户页 / 他人主页）
-		"profile-stats":        h.handleProfileStats,
+		"profile-privacy":      h.handlePrivacySettings,
+	"playlist-visibility":  h.handlePlaylistVisibility,
+	"profile-stats":        h.handleProfileStats,
 		"profile-stats-public": h.handleProfileStatsPublic,
 
 		// listen together（移植自 Node listen.js）
@@ -418,6 +420,9 @@ type userRow struct {
 	passwordHash   string
 	createdAtISO   string
 	historyPublic  bool
+	showOnline     bool
+	showNowPlaying bool
+	showVisitors   bool
 	neteaseUID     string
 	neteaseNick    string
 	neteaseAvatar  string
@@ -434,7 +439,8 @@ const userSelectColumns = `uid, username, nickname, avatar, bio, profile_theme, 
 	status_text, status_cover, status_song, status_lyric, banner, wallpaper, listen_id,
 	password_hash, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s+00:00'), history_public,
 	netease_uid, netease_nickname, netease_avatar, qq_uin, qq_nickname, qq_avatar,
-	favorite_pinned_keys, favorite_custom_order, banned, last_active_at`
+	favorite_pinned_keys, favorite_custom_order, banned, last_active_at,
+	show_online, show_now_playing, show_visitors`
 
 // userSelectColumnsU is userSelectColumns with every column qualified by the
 // users table alias "u" (for joins where uid would otherwise be ambiguous).
@@ -442,7 +448,8 @@ const userSelectColumnsU = `u.uid, u.username, u.nickname, u.avatar, u.bio, u.pr
 	u.status_text, u.status_cover, u.status_song, u.status_lyric, u.banner, u.wallpaper, u.listen_id,
 	u.password_hash, DATE_FORMAT(u.created_at, '%Y-%m-%dT%H:%i:%s+00:00'), u.history_public,
 	u.netease_uid, u.netease_nickname, u.netease_avatar, u.qq_uin, u.qq_nickname, u.qq_avatar,
-	u.favorite_pinned_keys, u.favorite_custom_order, u.banned, u.last_active_at`
+	u.favorite_pinned_keys, u.favorite_custom_order, u.banned, u.last_active_at,
+	u.show_online, u.show_now_playing, u.show_visitors`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -451,7 +458,7 @@ type scanner interface {
 func scanUser(row scanner) (*userRow, error) {
 	var u userRow
 	var pinned, custom sql.NullString
-	var historyPublic, banned int
+	var historyPublic, banned, showOnline, showNowPlaying, showVisitors int
 	// last_active_at 存的是 UTC；DSN 带 loc=UTC，交给驱动解析成 time.Time 再取 Unix，
 	// 避免 MySQL 会话时区（UTC+8）把 UNIX_TIMESTAMP() 算成早 8 小时、误判离线。
 	var lastActive sql.NullTime
@@ -459,7 +466,8 @@ func scanUser(row scanner) (*userRow, error) {
 		&u.statusEmoji, &u.statusText, &u.statusCover, &u.statusSong, &u.statusLyric,
 		&u.banner, &u.wallpaper, &u.listenID, &u.passwordHash, &u.createdAtISO,
 		&historyPublic, &u.neteaseUID, &u.neteaseNick, &u.neteaseAvatar,
-		&u.qqUIN, &u.qqNickname, &u.qqAvatar, &pinned, &custom, &banned, &lastActive)
+		&u.qqUIN, &u.qqNickname, &u.qqAvatar, &pinned, &custom, &banned, &lastActive,
+		&showOnline, &showNowPlaying, &showVisitors)
 	if err != nil {
 		return nil, err
 	}
@@ -467,6 +475,9 @@ func scanUser(row scanner) (*userRow, error) {
 		u.lastActiveUnix = lastActive.Time.Unix()
 	}
 	u.historyPublic = historyPublic != 0
+	u.showOnline = showOnline != 0
+	u.showNowPlaying = showNowPlaying != 0
+	u.showVisitors = showVisitors != 0
 	u.banned = banned != 0
 	u.pinnedKeys = decodeKeyArray(pinned)
 	u.customOrder = decodeKeyArray(custom)

@@ -173,7 +173,7 @@ func reply(cols string, rows ...[]driver.Value) testdb.Reply {
 	return testdb.Reply{Columns: strings.Split(cols, ","), Rows: rows}
 }
 func (f *migrationFake) user(uid string) []driver.Value {
-	row := make([]driver.Value, 27)
+	row := make([]driver.Value, 30)
 	for i := range row {
 		row[i] = ""
 	}
@@ -189,8 +189,9 @@ func (f *migrationFake) user(uid string) []driver.Value {
 	if f.users[uid] {
 		row[25] = int64(1)
 	}
-	// 第 27 列是 last_active_at（NULL 表示从未上线）。
+	// 第 27 列是 last_active_at（NULL 表示从未上线），最后三列是主页隐私开关，默认全开。
 	row[26] = nil
+	row[27], row[28], row[29] = int64(1), int64(1), int64(1)
 	return row
 }
 func (f *migrationFake) handle(e testdb.Event) (testdb.Reply, error) {
@@ -226,7 +227,7 @@ func (f *migrationFake) handle(e testdb.Event) (testdb.Reply, error) {
 			if _, ok := f.users[uid]; !ok {
 				return reply(strings.Repeat("x,", 26) + "x"), nil
 			}
-			return reply(strings.Repeat("x,", 26)+"x", f.user(uid)), nil
+			return reply(strings.Repeat("x,", 29)+"x", f.user(uid)), nil
 		case strings.HasPrefix(q, "SELECT uid FROM users"):
 			uid := arg(e, 0)
 			if _, ok := f.users[uid]; !ok {

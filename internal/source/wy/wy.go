@@ -248,7 +248,7 @@ func normalizeTrackOut(s map[string]any) trackOut {
 		Duration: iget(s, "duration") / 1000,
 		Size:     0,
 		Bitrate:  0,
-		Cover:    sget(s, "picUrl"),
+		Cover:    forceHTTPS(sget(s, "picUrl")),
 		Link:     "https://music.163.com/song?id=" + id,
 		Source:   "netease",
 	}
@@ -566,7 +566,7 @@ func (rt *router) playlist(w http.ResponseWriter, r *http.Request) {
 	httpx.OK0(w, playlistOut{
 		ID:          sget(info, "id"),
 		Name:        sget(info, "name"),
-		Cover:       sget(info, "coverImgUrl"),
+		Cover:       forceHTTPS(sget(info, "coverImgUrl")),
 		Creator:     sget(info, "creator"),
 		TrackCount:  iget(info, "trackCount"),
 		PlayCount:   iget(info, "playCount"),

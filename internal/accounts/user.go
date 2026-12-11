@@ -274,6 +274,30 @@ func (h *handler) publicUser(ctx context.Context, u *userRow, viewer *userRow) (
 		}
 	}
 
+	// 主页隐私（0.7.81）：在线状态 / 正在听 / 访客记录。
+	// 自己看自己永远给真实值；别人（含未登录游客）按开关遮蔽。
+	masked := viewer == nil || viewer.uid != uid
+	online := h.isUserOnline(u)
+	lastActive := lastActiveISO(u)
+	songOut, coverOut := u.statusSong, u.statusCover
+	visitsOut := visitsCount
+	if masked {
+		if !u.showOnline {
+			online, lastActive = false, ""
+		}
+		if !u.showNowPlaying {
+			songOut, coverOut = "", ""
+		}
+		if !u.showVisitors {
+			visitsOut = 0
+		}
+	}
+	privacy := map[string]any{
+		"showOnline":     u.showOnline,
+		"showNowPlaying": u.showNowPlaying,
+		"showVisitors":   u.showVisitors,
+	}
+
 	out := map[string]any{
 		"id":              uid,
 		"username":        u.username,
@@ -283,8 +307,8 @@ func (h *handler) publicUser(ctx context.Context, u *userRow, viewer *userRow) (
 		"profileTheme":    theme,
 		"statusEmoji":     emoji,
 		"statusText":      u.statusText,
-		"statusCover":     u.statusCover,
-		"statusSong":      u.statusSong,
+		"statusCover":     coverOut,
+		"statusSong":      songOut,
 		"statusLyric":     u.statusLyric,
 		"banner":          u.banner,
 		"wallpaper":       u.wallpaper,
@@ -303,14 +327,31 @@ func (h *handler) publicUser(ctx context.Context, u *userRow, viewer *userRow) (
 		"social": map[string]any{
 			"friendsCount": friendsCount,
 			"likes":        likesCount,
-			"visits":       visitsCount,
+			"visits":       visitsOut,
 		},
 		"publicPlaylists": publicPlaylists,
 		"friendStatus":    h.friendStatus(ctx, viewerUID, uid),
-		"online":          h.isUserOnline(u),
-		"lastActiveAt":    lastActiveISO(u),
+		"online":          online,
+		"lastActiveAt":    lastActive,
+		"privacy":         privacy,
 		"historyPublic":   u.historyPublic,
 		"isLiked":         isLiked,
+	}
+	if masked && u.showVisitors {
+		visitors, err := h.visitorsFor(ctx, uid, 12)
+		if err != nil {
+			return nil, err
+		}
+		list := make([]any, 0, len(visitors))
+		for _, v := range visitors {
+			list = append(list, map[string]any{
+				"visitorId":     v.visitorID,
+				"visitorName":   v.visitorName,
+				"visitorAvatar": v.visitorAvatar,
+				"time":          v.time,
+			})
+		}
+		out["visitors"] = list
 	}
 	// Only echo the ordering fields when they exist: the client distinguishes
 	// "never set" from "cleared" (PHP unsets the keys on clear).

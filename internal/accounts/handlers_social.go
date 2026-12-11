@@ -1184,7 +1184,20 @@ func (h *handler) handleVisit(w http.ResponseWriter, r *http.Request) {
 			h.failInternal(w, r, err)
 			return
 		}
+		if !target.showVisitors {
+			count = 0
+		}
 		h.ok(w, r, map[string]any{"visits": count})
+		return
+	}
+	// 关掉访客记录的人，访问别人主页不留痕迹（0.7.81）
+	if viewer != nil && !viewer.showVisitors {
+		count, err := h.countQuery(ctx, "SELECT COUNT(*) FROM visits WHERE uid = ?", target.uid)
+		if err != nil {
+			h.failInternal(w, r, err)
+			return
+		}
+		h.ok(w, r, map[string]any{"visits": count, "recorded": false})
 		return
 	}
 	visitorID := "anonymous"
