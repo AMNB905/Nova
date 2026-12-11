@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -266,6 +267,7 @@ func (s *Store) resolveLocked(ctx context.Context, name string) (Snapshot, error
 func (s *Store) Get(ctx context.Context, name string) string {
 	out, err := s.Resolve(ctx, name)
 	if err != nil {
+		slog.Warn("credential resolve failed", "source", name, "err", err)
 		return ""
 	}
 	return out.Value
@@ -404,3 +406,94 @@ func (s *Store) Reset(ctx context.Context, name string) (Snapshot, error) {
 }
 
 func (s *Store) Delete(ctx context.Context, name string) { _, _ = s.Reset(ctx, name) }
+
+// Sync converges every durable credential so a save that happened while KV was
+// unavailable cannot leave the deployment on an outdated value. The newest
+// record wins, both mirrors are rewritten, and legacy raw keys (which take over
+// whenever a versioned record is missing) are removed.
+func (s *Store) Sync(ctx context.Context) []error {
+	if s == nil {
+		return nil
+	}
+	var errs []error
+	for _, name := range []string{QQ, WY, WYQR, QS, BD} {
+		if err := s.syncOne(ctx, name); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	return errs
+}
+
+func (s *Store) syncOne(ctx context.Context, name string) error {
+	gate := s.sourceLock(name)
+	gate.Lock()
+	defer gate.Unlock()
+
+	var fileRec *record
+	if s.fileDir != "" {
+		raw, err := ReadBoundedFile(s.recordPath(name))
+		if err == nil {
+			value, err := decodeRecord(raw)
+			if err != nil {
+				return err
+			}
+			fileRec = &value
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: credential file unreadable", ErrPersistence)
+		}
+	}
+	if s.kv == nil {
+		return nil
+	}
+	var kvRec *record
+	if raw, err := s.kv.Get(ctx, s.recordKey(name)); err == nil && raw != "" {
+		value, err := decodeRecord([]byte(raw))
+		if err != nil {
+			return err
+		}
+		kvRec = &value
+	} else if err != nil && !errors.Is(err, cache.ErrNotFound) {
+		return fmt.Errorf("%w: KV unavailable", ErrPersistence)
+	}
+
+	var winner *record
+	switch {
+	case fileRec != nil && kvRec != nil:
+		if fileRec.UpdatedAt >= kvRec.UpdatedAt {
+			winner = fileRec
+		} else {
+			winner = kvRec
+		}
+	case fileRec != nil:
+		winner = fileRec
+	case kvRec != nil:
+		winner = kvRec
+	default:
+		return nil
+	}
+	raw, err := json.Marshal(*winner)
+	if err != nil {
+		return fmt.Errorf("%w: record encoding failed", ErrPersistence)
+	}
+	if s.fileDir != "" && (fileRec == nil || *fileRec != *winner) {
+		if err := AtomicWriteFile(s.recordPath(name), raw); err != nil {
+			return fmt.Errorf("%w: credential file write failed", ErrPersistence)
+		}
+	}
+	if kvRec == nil || *kvRec != *winner {
+		if err := s.kv.Set(ctx, s.recordKey(name), string(raw), 0); err != nil {
+			return fmt.Errorf("%w: KV write failed", ErrPersistence)
+		}
+	}
+	// Only a versioned record may remove the legacy mirrors; without one they
+	// stay because they are the deployment's only source.
+	if err := s.kv.Del(ctx, s.key(name)); err != nil {
+		return fmt.Errorf("%w: legacy KV cleanup failed", ErrPersistence)
+	}
+	if s.fileDir != "" {
+		if err := os.Remove(filepath.Join(s.fileDir, name+".txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: legacy file cleanup failed", ErrPersistence)
+		}
+	}
+	return nil
+}

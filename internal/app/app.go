@@ -70,6 +70,15 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	store := cookie.New(kv, filepath.Join(cfg.DataDir, "cookies"))
 	store.SetDefault(cookie.QQ, cfg.QQCookie)
 	store.SetDefault(cookie.WY, cfg.WYCookie)
+	// A credential saved while KV was unavailable only reached the file mirror;
+	// converge both sides so the deployment never keeps serving the old value.
+	go func() {
+		syncCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		for _, err := range store.Sync(syncCtx) {
+			slog.Warn("credential sync failed", "err", err)
+		}
+	}()
 	metrics := monitor.New()
 	d := &deps.Deps{Cfg: cfg, KV: kv, DB: db, Up: up, Guard: guard, Cookies: store, Monitor: metrics, RawHTTP: up.HTTPClient()}
 	maxRequests := cfg.MaxConcurrentRequests

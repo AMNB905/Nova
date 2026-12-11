@@ -228,7 +228,11 @@ func (s *srv) actionCookieSave(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "已保存并生效；上游登录有效性尚未验证", "meta": out, "items": s.cookieList(r)})
+	message := "已保存并生效；上游登录有效性尚未验证"
+	if len(out.Warnings) > 0 {
+		message = "已保存到本机文件，但 Redis 同步未完成：" + strings.Join(out.Warnings, "；") + "；Redis 恢复后会自动补齐"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": message, "meta": out, "items": s.cookieList(r)})
 }
 
 // actionCookieReset clears only the managed override. A durable tombstone

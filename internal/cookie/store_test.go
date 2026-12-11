@@ -234,3 +234,38 @@ func TestAtomicRecordsSurviveConcurrentSavesAndEscapedMaximum(t *testing.T) {
 		t.Fatal("escaped maximum credential did not round trip")
 	}
 }
+
+func TestSyncConvergesNewestRecordAndDropsLegacyKey(t *testing.T) {
+	dir := t.TempDir()
+	kv := cache.NewMemory()
+	ctx := context.Background()
+	// Simulate a panel save that reached the file while KV was down: the file
+	// holds the newest record and the legacy raw key still holds the old value.
+	s := New(kv, dir)
+	if _, err := s.SaveDetailed(ctx, WY, "MUSIC_U=newer-value; __csrf=x"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if err := kv.Del(ctx, s.recordKey(WY)); err != nil {
+		t.Fatalf("drop versioned mirror: %v", err)
+	}
+	if err := kv.Set(ctx, s.key(WY), "MUSIC_U=stale-value; __csrf=x", 0); err != nil {
+		t.Fatalf("seed legacy key: %v", err)
+	}
+	if got := s.Get(ctx, WY); !strings.Contains(got, "newer-value") {
+		t.Fatalf("file record should win, got %q", got)
+	}
+	for _, err := range s.Sync(ctx) {
+		t.Fatalf("sync: %v", err)
+	}
+	if raw, err := kv.Get(ctx, s.recordKey(WY)); err != nil || !strings.Contains(raw, "newer-value") {
+		t.Fatalf("versioned mirror not converged: %q, %v", raw, err)
+	}
+	if raw, err := kv.Get(ctx, s.key(WY)); err == nil && raw != "" {
+		t.Fatalf("legacy key must be removed, got %q", raw)
+	}
+	// A later reader on a fresh store still resolves the new value from KV.
+	fresh := New(kv, "")
+	if got := fresh.Get(ctx, WY); !strings.Contains(got, "newer-value") {
+		t.Fatalf("kv-only store resolved %q", got)
+	}
+}
