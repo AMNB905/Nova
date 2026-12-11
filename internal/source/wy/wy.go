@@ -741,7 +741,7 @@ func (rt *router) loginQRImg(w http.ResponseWriter, r *http.Request) {
 	}
 	target := "https://api.qrserver.com/v1/create-qr-code/?data=" +
 		url.QueryEscape("https://music.163.com/login?codekey="+key) + "&size=300x300"
-	resp, err := rt.d.Up.Do(r.Context(), upstream.Request{
+	resp, err := rt.d.Up.DoRetry(r.Context(), upstream.Request{
 		Method:  http.MethodGet,
 		URL:     target,
 		Headers: map[string]string{"User-Agent": "Mozilla/5.0"},

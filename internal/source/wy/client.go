@@ -250,7 +250,7 @@ func (c *client) postForm(target, form string, referer string, timeout time.Dura
 	} else {
 		headers["Referer"] = ""
 	}
-	resp, err := c.d.Up.Do(c.ctx, upstream.Request{
+	resp, err := c.d.Up.DoRetry(c.ctx, upstream.Request{
 		Method:  http.MethodPost,
 		URL:     target,
 		Body:    []byte(form),
@@ -258,7 +258,7 @@ func (c *client) postForm(target, form string, referer string, timeout time.Dura
 		Timeout: timeout,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("HTTP请求失败: 0")
+		return nil, fmt.Errorf("HTTP请求失败: 0 (%v)", err)
 	}
 	if resp.Status != http.StatusOK {
 		return nil, fmt.Errorf("HTTP请求失败: %d", resp.Status)
@@ -273,7 +273,7 @@ func (c *client) post(target, form string) ([]byte, error) {
 
 // simplePost keeps the PHP behaviour of not checking the HTTP status.
 func (c *client) simplePost(target, form string) ([]byte, error) {
-	resp, err := c.d.Up.Do(c.ctx, upstream.Request{
+	resp, err := c.d.Up.DoRetry(c.ctx, upstream.Request{
 		Method: http.MethodPost,
 		URL:    target,
 		Body:   []byte(form),
@@ -286,13 +286,13 @@ func (c *client) simplePost(target, form string) ([]byte, error) {
 		Timeout: 30 * time.Second,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("HTTP请求失败: 0")
+		return nil, fmt.Errorf("HTTP请求失败: 0 (%v)", err)
 	}
 	return resp.Body, nil
 }
 
 func (c *client) simpleGet(target string) ([]byte, error) {
-	resp, err := c.d.Up.Do(c.ctx, upstream.Request{
+	resp, err := c.d.Up.DoRetry(c.ctx, upstream.Request{
 		Method: http.MethodGet,
 		URL:    target,
 		Headers: map[string]string{
@@ -700,7 +700,7 @@ func (c *client) fetchAccountInfo() map[string]any {
 
 // qrPost posts weapi/eapi fields and collects Set-Cookie lines.
 func (c *client) qrPost(target, form string) ([]byte, []string, error) {
-	resp, err := c.d.Up.Do(c.ctx, upstream.Request{
+	resp, err := c.d.Up.DoRetry(c.ctx, upstream.Request{
 		Method: http.MethodPost,
 		URL:    target,
 		Body:   []byte(form),

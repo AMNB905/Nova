@@ -160,6 +160,28 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	return &Response{Status: resp.StatusCode, Header: resp.Header, Body: data}, nil
 }
 
+// DoRetry runs Do and repeats the attempt once when the request fails at the
+// transport level (dial/TLS/read). Data-centre egress to music.163.com and
+// u.y.qq.com drops handshakes intermittently — a single fresh-connection retry
+// hides that jitter instead of surfacing it as "搜索失败/无法播放". HTTP status
+// errors are never retried: those are answered by the upstream, not the wire.
+func (c *Client) DoRetry(ctx context.Context, r Request) (*Response, error) {
+	resp, err := c.Do(ctx, r)
+	if err == nil {
+		return resp, nil
+	}
+	if ctx.Err() != nil {
+		// Caller's deadline or cancellation is gone; another try cannot help.
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, err
+	case <-time.After(200 * time.Millisecond):
+	}
+	return c.Do(ctx, r)
+}
+
 // GetJSON GETs url and decodes JSON. It returns an error for non-200.
 func (c *Client) GetJSON(ctx context.Context, url string, headers map[string]string, out any) error {
 	resp, err := c.Do(ctx, Request{Method: http.MethodGet, URL: url, Headers: headers})

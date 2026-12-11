@@ -19,7 +19,7 @@ import (
 // ---------------------------------------------------------------------------
 
 func (rt *router) webGET(r *http.Request, target string) (*upstream.Response, error) {
-	return rt.d.Up.Do(r.Context(), upstream.Request{
+	return rt.d.Up.DoRetry(r.Context(), upstream.Request{
 		Method: http.MethodGet,
 		URL:    target,
 		Headers: map[string]string{
@@ -41,7 +41,7 @@ func (rt *router) webPost(r *http.Request, path string, payload *pjObj) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	resp, err := rt.d.Up.Do(r.Context(), upstream.Request{
+	resp, err := rt.d.Up.DoRetry(r.Context(), upstream.Request{
 		Method: http.MethodPost,
 		URL:    neBase + path,
 		Body: []byte("params=" + url.QueryEscape(params) +

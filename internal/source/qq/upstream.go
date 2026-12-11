@@ -75,7 +75,7 @@ func (s *server) do(ctx context.Context, method, target string, body []byte, hea
 		hdr["X-Forwarded-For"] = ip
 		hdr["X-Real-IP"] = ip
 	}
-	resp, err := s.d.Up.Do(ctx, upstream.Request{
+	resp, err := s.d.Up.DoRetry(ctx, upstream.Request{
 		Method:     method,
 		URL:        target,
 		Body:       body,
