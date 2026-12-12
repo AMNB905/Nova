@@ -47,6 +47,12 @@ type service struct {
 
 // Register mounts the Bodian routes under /bd on mux.
 func Register(mux *http.ServeMux, d *deps.Deps) {
+	s := newService(d)
+	mux.HandleFunc("/bd", s.handle)
+	mux.HandleFunc("/bd/", s.handle)
+}
+
+func newService(d *deps.Deps) *service {
 	if d == nil {
 		d = &deps.Deps{}
 	}
@@ -75,7 +81,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		base += "/"
 	}
 
-	s := &service{
+	return &service{
 		up:        up,
 		kv:        d.KV,
 		base:      base,
@@ -83,8 +89,6 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		ad:        newAdCache(),
 		adminFile: adminFile,
 	}
-	mux.HandleFunc("/bd", s.handle)
-	mux.HandleFunc("/bd/", s.handle)
 }
 
 func (s *service) handle(w http.ResponseWriter, r *http.Request) {

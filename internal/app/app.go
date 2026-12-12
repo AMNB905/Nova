@@ -22,6 +22,7 @@ import (
 	"ammusic/internal/deps"
 	"ammusic/internal/httpx"
 	"ammusic/internal/monitor"
+	"ammusic/internal/quality"
 	"ammusic/internal/rooms"
 	"ammusic/internal/security"
 	"ammusic/internal/source/bd"
@@ -104,6 +105,7 @@ func (a *App) routes(ctx context.Context) {
 		reg  func(*http.ServeMux, *deps.Deps)
 	}
 	mods := []module{
+		{"quality", quality.RegisterEndpoint},
 		{"qq", qq.Register},
 		{"wy", wy.Register},
 		{"qs", qs.Register},
