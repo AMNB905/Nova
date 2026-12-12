@@ -27,6 +27,7 @@ import (
 	"ammusic/internal/source/bd"
 	"ammusic/internal/source/qq"
 	"ammusic/internal/source/qs"
+	"ammusic/internal/source/rev"
 	"ammusic/internal/source/sv"
 	"ammusic/internal/source/sy"
 	"ammusic/internal/source/wy"
@@ -110,6 +111,8 @@ func (a *App) routes(ctx context.Context) {
 		{"sy", sy.Register},
 		{"xk", xk.Register},
 		{"sv", sv.Register},
+		// 逆向服务（C:\逆向 的 netease-api / qqmusic-api）转发，见 internal/source/rev
+		{"rev", rev.Register},
 		{"rooms", func(m *http.ServeMux, d *deps.Deps) {
 			if err := rooms.Register(m, d); err != nil {
 				slog.Error("module register failed", "module", "rooms", "err", err)

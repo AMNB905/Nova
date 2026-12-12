@@ -153,3 +153,27 @@ go run ./cmd/amconfig \
 - QQ/网易/汽水/波点共用连接池化上游客户端；汽水解密结果落盘并支持 Range，同一曲目并发只解密一次。
 - 静态资源从 `data/` 读取；旧 `System/data/cookies.php` 在 `amconfig` 中自动迁移到 `data/cookies/`。
 - 旧包里 `panel/` 依赖未随包发布的 `panel/lib.php`，`apps/`、`qq-dev/`、`ApiAuth/` 为历史/调试副本，未纳入本服务；`u_*.php`、`x.php` 是部署/调试脚本，按安全原因不迁移。
+
+## 逆向服务转发（/rev/wy、/rev/qq）
+
+`C:\逆向` 下两台独立服务把所有上游细节（weapi 加密、musicu 协议、票据）封在自己进程里，
+本服务只做鉴权 + 白名单 + 超时 + 原样回传，结构见 `internal/source/rev`。
+
+配置（`config.json`，二选一即可）：
+
+```json
+{"rev":{"netease":"http://127.0.0.1:18090","qqmusic":"http://127.0.0.1:8080"}}
+```
+
+对应环境变量 `REV_NETEASE_BASE`、`REV_QQMUSIC_BASE`；都没配时这两组路由回 503，不影响其它接口。
+
+| 我们的路由 | 转发到 | 举例 |
+|---|---|---|
+| `GET /rev/wy/similar/songs?songid=` | netease-api `/api/similar/songs` | 相似歌曲 |
+| `GET /rev/wy/recommend/songs` | `/api/recommend/songs` | 每日推荐 |
+| `GET /rev/wy/song/{detail,url,wiki}` | 同名路径 | 详情、播放地址、百科 |
+| `GET /rev/qq/similar?songid=` | qqmusic-api `/api/similar` | 相似歌曲 |
+| `GET /rev/qq/recommend?num=` | `/api/recommend` | 推荐流 |
+| `GET /rev/qq/song/{mid}(/url)(/wiki)` | 同名路径 | 详情、地址、百科 |
+
+两台服务自己的完整接口清单分别见各自 README（`C:\逆向\netease-api`、`C:\逆向\qqmusic-api`）。

@@ -48,6 +48,9 @@ type Config struct {
 	Qishui QishuiConfig `json:"qishui"`
 	Bodian BodianConfig `json:"bodian"`
 
+	// Rev 是逆向服务（netease-api / qqmusic-api）的地址。
+	Rev RevConfig `json:"rev"`
+
 	QQCookie string `json:"qqCookie"`
 	WYCookie string `json:"wyCookie"`
 
@@ -137,6 +140,14 @@ type BodianConfig struct {
 	CredentialsFile string `json:"credentialsFile"`
 	AdminTokenFile  string `json:"adminTokenFile"`
 	UpstreamBase    string `json:"upstreamBase"`
+}
+
+// RevConfig 指向 C:\逆向 下两台 Go 逆向服务。
+// 留空即视为未启用（转发接口回 503），也可用 REV_NETEASE_BASE /
+// REV_QQMUSIC_BASE 环境变量临时覆盖，方便换机器部署。
+type RevConfig struct {
+	Netease string `json:"netease"` // 例 http://127.0.0.1:18090
+	QQMusic string `json:"qqmusic"` // 例 http://127.0.0.1:8080
 }
 
 type SYConfig struct {
