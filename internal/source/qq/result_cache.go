@@ -25,6 +25,7 @@ func (s *server) cacheableQuery(method, rel string) bool {
 	}
 	switch rel {
 	case "/api/search", "/api/hotkey", "/api/song", "/api/lyric",
+		"/api/recommend", "/api/similar", "/api/relate", "/api/wiki", "/api/ai-similar",
 		"/api/mv/categories", "/api/mv/list", "/api/mv/info",
 		"/api/playlist/search", "/api/playlist/categories", "/api/playlist/category", "/api/playlist/detail",
 		"/api/album/search", "/api/album/detail":
