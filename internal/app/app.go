@@ -22,7 +22,6 @@ import (
 	"ammusic/internal/deps"
 	"ammusic/internal/httpx"
 	"ammusic/internal/monitor"
-	"ammusic/internal/mv"
 	"ammusic/internal/rooms"
 	"ammusic/internal/security"
 	"ammusic/internal/source/bd"
@@ -169,8 +168,6 @@ func (a *App) static() {
 	for _, dir := range []string{"guide", "Musiccard", "releases"} {
 		a.mux.Handle("/"+dir+"/", http.StripPrefix("/"+dir+"/", http.FileServer(http.Dir(filepath.Join(data, dir)))))
 	}
-	// 歌词 MV 的网页：编进二进制随 8300 发，App 端 WebView 远程加载，不进安装包。
-	a.mux.Handle("/mv/", http.StripPrefix("/mv", mv.Handler()))
 }
 
 // serveDownload 直出安装包：只认 data/dl 下的 .apk，路径里不许带分隔符，
