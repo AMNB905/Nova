@@ -669,6 +669,34 @@ func (c *client) playlistDetail(playlistID string) (map[string]any, error) {
 	return info, nil
 }
 
+// playlistLight 只要歌单元信息 + 曲目 id 序列，不逐首取详情。
+//
+// 大歌单（实测 742 首）走 playlistDetail 要把 700 多个 id 按 500 一批打
+// /api/v3/song/detail，几秒钟才有结果；客户端导入时想先把封面/歌名亮出来，
+// 只需要这一次 detail 请求，剩下来的曲目按页往回要。
+func (c *client) playlistLight(playlistID string) (map[string]any, []string, error) {
+	body, err := c.simplePost(neBase+"/api/v6/playlist/detail",
+		"id="+url.QueryEscape(playlistID)+"&n=100000&s=8")
+	if err != nil {
+		return nil, nil, err
+	}
+	j, ok := decodeJSONObject(body)
+	if !ok {
+		return nil, nil, fmt.Errorf("网易云返回的不是 JSON")
+	}
+	pl := mget(j, "playlist")
+	if pl == nil {
+		return nil, nil, nil
+	}
+	ids := make([]string, 0, 256)
+	for _, t := range lget(pl, "trackIds") {
+		if id := trackIDString(t); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return normalizePlaylist(pl), ids, nil
+}
+
 // fetchAccountInfo ports fetchAccountInfo (weapi/w/nuser/account/get).
 func (c *client) fetchAccountInfo() map[string]any {
 	if !c.jar.has("MUSIC_U") {

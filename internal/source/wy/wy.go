@@ -548,6 +548,13 @@ func (rt *router) playlist(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "缺少歌单 id")
 		return
 	}
+	// meta=1 / offset+limit：给「边取边显示封面」用。
+	// meta 只回歌单本身（一次 detail 请求，几百毫秒），分页只回该段曲目，
+	// 客户端拿到 meta 就能先把封面画出来，再按页把歌一首首填进去。
+	if httpx.Q(r, "meta") == "1" || httpx.Q(r, "offset") != "" || httpx.Q(r, "limit") != "" {
+		rt.playlistPaged(w, r, id)
+		return
+	}
 	info, err := newClient(r.Context(), rt.d, rt.loginCookie(r)).playlistDetail(id)
 	if err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
@@ -574,6 +581,72 @@ func (rt *router) playlist(w http.ResponseWriter, r *http.Request) {
 		IsLike:      phpBool(info["is_like"]),
 		Tracks:      tracks,
 	})
+}
+
+// playlistPaged 是 playlist 的轻量分支：meta=1 只回元信息（顺带前 4 首，够画封面），
+// limit/offset 只回该段曲目。
+func (rt *router) playlistPaged(w http.ResponseWriter, r *http.Request, id string) {
+	cl := newClient(r.Context(), rt.d, rt.loginCookie(r))
+	info, ids, err := cl.playlistLight(id)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if info == nil {
+		httpx.Fail(w, http.StatusNotFound, "歌单不存在或获取失败")
+		return
+	}
+	out := playlistOut{
+		ID:          sget(info, "id"),
+		Name:        sget(info, "name"),
+		Cover:       forceHTTPS(sget(info, "coverImgUrl")),
+		Creator:     sget(info, "creator"),
+		TrackCount:  iget(info, "trackCount"),
+		PlayCount:   iget(info, "playCount"),
+		Description: sget(info, "description"),
+		IsLike:      phpBool(info["is_like"]),
+		Tracks:      make([]trackOut, 0),
+	}
+	if out.TrackCount == 0 {
+		out.TrackCount = int64(len(ids))
+	}
+	if httpx.Q(r, "meta") == "1" {
+		// detail 自带的那几首（若上游给了）——客户端拿它们先铺两侧封面
+		for _, it := range lget(info, "tracks") {
+			if len(out.Tracks) >= 4 {
+				break
+			}
+			if song, ok := it.(map[string]any); ok {
+				out.Tracks = append(out.Tracks, normalizeTrackOut(song))
+			}
+		}
+		httpx.OK0(w, out)
+		return
+	}
+
+	offset, _ := strconv.Atoi(httpx.Q(r, "offset"))
+	limit, _ := strconv.Atoi(httpx.Q(r, "limit"))
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < len(ids) {
+		end := offset + limit
+		if end > len(ids) {
+			end = len(ids)
+		}
+		for _, song := range cl.songsDetailBatch(ids[offset:end]) {
+			if s, ok := song.(map[string]any); ok {
+				out.Tracks = append(out.Tracks, normalizeTrackOut(s))
+			}
+		}
+	}
+	httpx.OK0(w, out)
 }
 
 // ---------------------------------------------------------------------------
