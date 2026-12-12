@@ -1,7 +1,6 @@
 package wy
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,11 +15,12 @@ import (
 	"ammusic/internal/upstream"
 )
 
-func similarTestRouter(t *testing.T, neteaseBase string) *router {
+// discoverTestRouter 构造一个最小 router；upstream 由 NETEASE_UPSTREAM 指向 httptest。
+func discoverTestRouter(t *testing.T, upstreamBase string) *router {
 	t.Helper()
+	t.Setenv("NETEASE_UPSTREAM", upstreamBase)
 	cfg := config.Default()
 	cfg.Security.LegacyGraceUnix = time.Now().Add(time.Minute).Unix()
-	cfg.Rev.Netease = neteaseBase
 	kv := cache.NewMemory()
 	t.Cleanup(func() { _ = kv.Close() })
 	return &router{d: &deps.Deps{
@@ -32,26 +32,28 @@ func similarTestRouter(t *testing.T, neteaseBase string) *router {
 	}}
 }
 
-func TestSimilarMapsNeteaseServiceFields(t *testing.T) {
-	upstreamSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/similar/songs" {
+func TestSimilarMapsNeteaseFields(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/discovery/simiSong" {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
 		if got := r.URL.Query().Get("songid"); got != "347230" {
 			t.Errorf("songid = %q", got)
 		}
-		if got := r.URL.Query().Get("limit"); got != "5" {
-			t.Errorf("limit = %q", got)
-		}
-		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"songid":347230,"total":1,"songs":[
-			{"id":32701152,"name":"灰色轨迹","singers":"Beyond","album":"金碟","cover":"http://p3.music.126.net/a.jpg","duration":324986,"qualities":["standard","exhigh","lossless"]}
-		]}}`))
+		_, _ = w.Write([]byte(`{"code":200,"songs":[
+			{"id":32701152,"name":"灰色轨迹","artists":[{"name":"Beyond"}],"album":{"id":1,"name":"金碟","picUrl":"http://p3.music.126.net/a.jpg"},"duration":324986,
+			 "hMusic":{"size":100,"bitrate":320000},"privilege":{"maxbr":999000}},
+			{"id":2,"name":"B","artists":[{"name":"X"}],"album":{},"duration":1000},
+			{"id":3,"name":"C","artists":[{"name":"X"}],"album":{},"duration":1000},
+			{"id":4,"name":"D","artists":[{"name":"X"}],"album":{},"duration":1000},
+			{"id":5,"name":"E","artists":[{"name":"X"}],"album":{},"duration":1000}
+		]}`))
 	}))
-	defer upstreamSrv.Close()
+	defer srv.Close()
 
-	rt := similarTestRouter(t, upstreamSrv.URL)
+	rt := discoverTestRouter(t, srv.URL)
 	rec := httptest.NewRecorder()
-	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=347230&limit=5", nil))
+	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=347230&limit=3", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
@@ -63,7 +65,7 @@ func TestSimilarMapsNeteaseServiceFields(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if env.Code != 0 || len(env.Data.Songs) != 1 {
+	if env.Code != 0 || len(env.Data.Songs) != 3 {
 		t.Fatalf("unexpected envelope: %+v", env)
 	}
 	song := env.Data.Songs[0]
@@ -76,28 +78,18 @@ func TestSimilarMapsNeteaseServiceFields(t *testing.T) {
 	if song.CoverImgURL != "https://p3.music.126.net/a.jpg" {
 		t.Fatalf("cover should be forced to https, got %q", song.CoverImgURL)
 	}
-	if song.Quality != "lossless" {
-		t.Fatalf("quality should be the last tier, got %q", song.Quality)
-	}
-}
-
-func TestSimilarWithoutConfiguredServiceIs503(t *testing.T) {
-	t.Setenv("REV_NETEASE_BASE", "")
-	rt := similarTestRouter(t, "")
-	rec := httptest.NewRecorder()
-	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=347230", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	if song.Quality != "exhigh" {
+		t.Fatalf("quality should come from music meta first, got %q", song.Quality)
 	}
 }
 
 func TestSimilarUpstreamFailureIs502(t *testing.T) {
-	upstreamSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
-	defer upstreamSrv.Close()
+	defer srv.Close()
 
-	rt := similarTestRouter(t, upstreamSrv.URL)
+	rt := discoverTestRouter(t, srv.URL)
 	rec := httptest.NewRecorder()
 	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=347230", nil))
 	if rec.Code != http.StatusBadGateway {
@@ -105,50 +97,84 @@ func TestSimilarUpstreamFailureIs502(t *testing.T) {
 	}
 }
 
-func TestSimilarUpstreamBusinessErrorIs502(t *testing.T) {
-	upstreamSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"code":400,"msg":"参数错误"}`))
-	}))
-	defer upstreamSrv.Close()
-
-	rt := similarTestRouter(t, upstreamSrv.URL)
+func TestSimilarRejectsNonNumericID(t *testing.T) {
+	rt := discoverTestRouter(t, "http://127.0.0.1:1")
 	rec := httptest.NewRecorder()
-	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=347230", nil))
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestSimilarRequiresSongID(t *testing.T) {
-	rt := similarTestRouter(t, "http://127.0.0.1:1")
-	rec := httptest.NewRecorder()
-	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar", nil))
+	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=0039MnYb0qxYhV", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
-// 真实服务联调：需要 netease-api 在本机跑，且设 REV_LIVE=1。
-func TestSimilarLiveService(t *testing.T) {
-	if testing.Short() {
-		t.Skip("short mode")
-	}
-	base := neteaseRevBase("")
-	if base == "" {
-		t.Skip("REV_NETEASE_BASE 未设置，跳过真实服务联调")
-	}
-	rt := similarTestRouter(t, base)
+func TestRecommendDailyMapsSongsToTrackOut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/discovery/recommend/songs" {
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"code":200,"data":{"fromCache":false,"dailySongs":[
+			{"id":186016,"name":"晴天","ar":[{"name":"周杰伦"}],"al":{"id":7,"name":"叶惠美","picUrl":"http://p1.music.126.net/b.jpg"},"duration":269000,"privilege":{"maxbr":999000}}
+		]}}`))
+	}))
+	defer srv.Close()
+
+	rt := discoverTestRouter(t, srv.URL)
 	rec := httptest.NewRecorder()
-	rt.similar(rec, httptest.NewRequest(http.MethodGet, "/wy/api/similar?id=347230&limit=3", nil))
+	rt.recommendDaily(rec, httptest.NewRequest(http.MethodGet, "/wy/api/recommend/daily", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var env struct {
-		Data similarOut `json:"data"`
+		Data dailyOut `json:"data"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &env)
-	if len(env.Data.Songs) == 0 {
-		t.Fatalf("live service returned no similar songs")
+	if env.Data.Total != 1 || len(env.Data.Songs) != 1 {
+		t.Fatalf("unexpected data: %+v", env.Data)
 	}
-	_ = context.Background()
+	s := env.Data.Songs[0]
+	if s.ID != "186016" || s.Artist != "周杰伦" || s.Duration != 269 {
+		t.Fatalf("track mapping wrong: %+v", s)
+	}
+	if s.Cover != "https://p1.music.126.net/b.jpg" {
+		t.Fatalf("cover not https: %q", s.Cover)
+	}
+}
+
+func TestLyricFullUsesWeapiWhenWordRequested(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/weapi/song/lyric/v1" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		_ = r.ParseForm()
+		if r.PostForm.Get("params") == "" {
+			t.Errorf("missing weapi params")
+		}
+		_, _ = w.Write([]byte(`{"code":200,"lrc":{"lyric":"[00:00.000]hi"},"yrc":{"lyric":"[0,1000](0,100)hi"}}`))
+	}))
+	defer srv.Close()
+
+	rt := discoverTestRouter(t, srv.URL)
+	rec := httptest.NewRecorder()
+	rt.lyricFull(rec, httptest.NewRequest(http.MethodGet, "/wy/api/lyric/full?id=1973665667&word=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var env struct {
+		Data lyricFullOut `json:"data"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	if !env.Data.HasWord || env.Data.YRC == "" {
+		t.Fatalf("word lyric missing: %+v", env.Data)
+	}
+	if env.Data.LRC == "" {
+		t.Fatalf("lrc missing: %+v", env.Data)
+	}
+}
+
+func TestDetailRejectsBadIDs(t *testing.T) {
+	rt := discoverTestRouter(t, "http://127.0.0.1:1")
+	rec := httptest.NewRecorder()
+	rt.songDetails(rec, httptest.NewRequest(http.MethodGet, "/wy/api/detail?ids=abc", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d", rec.Code)
+	}
 }

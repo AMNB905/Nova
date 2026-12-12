@@ -1,5 +1,8 @@
-// Package rev 把 C:\逆向 下两台 Go 逆向服务（netease-api / qqmusic-api）挂进
-// 我们自己的后端，让 App 继续走「一台服务器 + 一套鉴权」，不必直连内网端口。
+// Package rev 把 C:\逆向 下的 QQ 逆向服务挂进我们自己的后端，
+// 让 App 继续走「一台服务器 + 一套鉴权」，不必直连内网端口。
+//
+// 网易云那台（netease-api）已经整体合并进 internal/netease，由 /wy/api/* 直接提供；
+// /rev/wy 只保留为旧地址的兼容转发，未配置上游时回 503 并提示改用 /wy/api。
 //
 // 为什么是转发而不是重写：那两台服务已经把 weapi 加密、musicu 协议、票据失效
 // 这些坑填平了，字段也按逆向报告归一过；这边再解析一遍只会多一层失真。
@@ -94,7 +97,7 @@ func (rt *router) rawForward(
 ) {
 	if base == "" {
 		httpx.Fail(w, http.StatusServiceUnavailable,
-			"逆向服务地址还没配：config.json 的 rev 段或环境变量 "+envKey)
+			"网易云能力已内置到 /wy/api/*（无需独立逆向服务）；QQ 逆向服务地址见 config.json 的 rev 段或环境变量 "+envKey)
 		return
 	}
 	sub := strings.TrimPrefix(r.URL.Path, prefix)
