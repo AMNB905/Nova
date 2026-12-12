@@ -381,7 +381,10 @@ func buildSongFromDetail(item *OObj) Song {
 }
 
 // qualityPrefixesFor resolves the download prefix chain for a requested tier.
-func qualityPrefixesFor(quality string, isVip bool) []string {
+// It always returns the full chain: QQ enforces membership at vkey time, and
+// pre-filtering by a probe would hide lossless/320 whenever that probe is
+// unavailable for the account.
+func qualityPrefixesFor(quality string) []string {
 	var requested []string
 	if quality != "auto" {
 		if _, ok := qualityLevels[quality]; ok {
@@ -401,37 +404,19 @@ func qualityPrefixesFor(quality string, isVip bool) []string {
 			}
 		}
 	}
-	if len(requested) > 0 {
-		base := nonVipPrefixes
-		if isVip {
-			base = qualityMapKeys
-		}
-		full := make([]string, 0, len(requested)+len(base))
-		full = append(full, requested...)
-		full = append(full, base...)
-		prefixes := make([]string, 0, len(full))
-		for _, p := range full {
-			if isVip || containsStr(nonVipPrefixes, p) {
-				if !containsStr(prefixes, p) {
-					prefixes = append(prefixes, p)
-				}
-			}
-		}
-		if len(prefixes) == 0 {
-			prefixes = base
-		}
-		return prefixes
-	}
-	if isVip {
+	if len(requested) == 0 {
 		return qualityMapKeys
 	}
-	out := make([]string, 0, len(nonVipPrefixes))
-	for _, p := range qualityMapKeys {
-		if containsStr(nonVipPrefixes, p) {
-			out = append(out, p)
+	full := make([]string, 0, len(requested)+len(qualityMapKeys))
+	full = append(full, requested...)
+	full = append(full, qualityMapKeys...)
+	prefixes := make([]string, 0, len(full))
+	for _, p := range full {
+		if !containsStr(prefixes, p) {
+			prefixes = append(prefixes, p)
 		}
 	}
-	return out
+	return prefixes
 }
 
 func (s *server) vkeyInfo(ctx context.Context, cookieStr string, mid string, prefixes []string) ([]string, []string, []int) {
@@ -456,11 +441,9 @@ func (s *server) getDownloadURL(ctx context.Context, cookieStr string, song Song
 		songMID = v
 	}
 	guid := randomDigits()
-	isVip, err := s.isVipAccount(ctx, cookieStr)
-	if err != nil {
-		return "", err
-	}
-	prefixes := qualityPrefixesFor(quality, isVip)
+	// 不再按会员探测结果裁剪候选档位：QQ 只在取地址阶段拒绝无权限的档位，
+	// 提前裁剪会因为探针歌曲误判而永远拿不到无损/320。
+	prefixes := qualityPrefixesFor(quality)
 	filenames, songmids, songtypes := s.vkeyInfo(ctx, cookieStr, songMID, prefixes)
 
 	payload := jsonBody(vkeyBody{
@@ -585,20 +568,8 @@ func (s *server) getAllQualityURLs(ctx context.Context, cookieStr string, song S
 		songMID = v
 	}
 	guid := randomDigits()
-	isVip, err := s.isVipAccount(ctx, cookieStr)
-	if err != nil {
-		return nil, err
-	}
-	var prefixes []string
-	if isVip {
-		prefixes = qualityMapKeys
-	} else {
-		for _, p := range qualityMapKeys {
-			if containsStr(nonVipPrefixes, p) {
-				prefixes = append(prefixes, p)
-			}
-		}
-	}
+	// 全档位一次请求，由上游按账号权限返回 purl；无权限的档位自然为空。
+	prefixes := qualityMapKeys
 	filenames, songmids, songtypes := s.vkeyInfo(ctx, cookieStr, songMID, prefixes)
 	payload := jsonBody(vkeyBody{
 		Comm: defaultVkeyComm(),
@@ -845,7 +816,7 @@ func (s *server) isVipAccount(ctx context.Context, cookieStr string) (bool, erro
 		return false, nil
 	}
 	// 会员状态变一次是分钟级的事，缓存 10 分钟，省掉每次搜索/取链接都打一次网关。
-	cacheKey := "qq:vip:" + shortHash(cookieStr)
+	cacheKey := "qq:vip2:" + shortHash(cookieStr)
 	if s.d.KV != nil {
 		if v, err := s.d.KV.Get(ctx, cacheKey); err == nil && v != "" {
 			return v == "1", nil
@@ -860,10 +831,18 @@ func (s *server) isVipAccount(ctx context.Context, cookieStr string) (bool, erro
 
 func (s *server) detectVip(ctx context.Context, cookieStr string) bool {
 	guid := randomDigits()
-	const songMID = "004YZbkL2MNHoY"
-	// 用 FLAC 探针判断会员：普通用户对 M500 也常有 purl（可播放的低清），
-	// 以前用 M500 判断导致所有人都被当成会员，进而优先拿到失效的 RS02 占位链接。
-	filename := "F000" + songMID + songMID + ".flac"
+	// 用多首「确实有无损」的曲目做探针：单首探针一旦版权下架/无 FLAC，
+	// 会员会被误判成非会员，搜索结果和高音质档位都会被一起裁掉。
+	// 三首任意一首返回 purl 即视为会员；全部为空才判非会员。
+	mids := []string{
+		"0039MnYb0qxYhV", // 晴天
+		"004Fs2FP1EvZYc", // 晴天（另一版本）
+		"003aAYrm3GE0Ac", // 稻香
+	}
+	filenames := make([]string, 0, len(mids))
+	for _, mid := range mids {
+		filenames = append(filenames, "F000"+mid+mid+".flac")
+	}
 	payload := jsonBody(vkeyBody{
 		Comm: defaultVkeyComm(),
 		Req1: vkeyReq{
@@ -871,12 +850,12 @@ func (s *server) detectVip(ctx context.Context, cookieStr string) bool {
 			Method: "UrlGetVkey",
 			Param: vkeyParam{
 				Guid:      guid,
-				Songmid:   []string{songMID},
-				Songtype:  []int{0},
+				Songmid:   mids,
+				Songtype:  make([]int, len(mids)),
 				Uin:       "0",
 				Loginflag: 1,
 				Platform:  "20",
-				Filename:  []string{filename},
+				Filename:  filenames,
 			},
 		},
 	})
@@ -894,10 +873,11 @@ func (s *server) detectVip(ctx context.Context, cookieStr string) bool {
 	if !ok {
 		return false
 	}
-	req1 := jobj(result.get("req_1"))
-	infos := jarr(jobj(req1.get("data")).get("midurlinfo"))
-	if len(infos) > 0 && !jempty(jobj(infos[0]).get("purl")) {
-		return true
+	infos := jarr(jobj(jobj(result.get("req_1")).get("data")).get("midurlinfo"))
+	for _, iv := range infos {
+		if !jempty(jobj(iv).get("purl")) {
+			return true
+		}
 	}
 	return false
 }

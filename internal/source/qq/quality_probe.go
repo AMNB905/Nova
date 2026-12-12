@@ -21,12 +21,15 @@ type qqTierSpec struct {
 
 // Candidate order follows handleQualities: lossless has several prefix aliases
 // because AI00 is often absent on newer lossless masters.
+// QQ prefixes: AI00 臻品母带, Q001 全景声 5.1, Q000 全景声 2.0, F000 无损,
+// O801 超高品质(ogg), M800 320k, M500 128k, Cxxx AAC.
 var qqProbeSpecs = []qqTierSpec{
-	{"hires", "超清", "flac", []string{"AI00", "Q001"}, 1_200_000},
-	{"flac", "无损", "flac", []string{"Q000", "F000", "A000", "AI00", "Q001"}, 500_000},
+	{"hires", "超清", "flac", []string{"AI00"}, 1_200_000},
+	{"flac", "无损", "flac", []string{"F000", "A000"}, 500_000},
 	{"320", "高品", "mp3", []string{"M800"}, 240_000},
 	{"128", "标准", "mp3", []string{"M500"}, 96_000},
 	{"aac", "流畅", "m4a", []string{"C400", "C320", "C200"}, 48_000},
+	{"spatial", "空间音频", "flac", []string{"Q001", "Q000"}, 900_000},
 }
 
 func probeQuality(ctx context.Context, d *deps.Deps, mid string) (quality.Song, []quality.Tier, error) {

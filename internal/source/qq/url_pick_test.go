@@ -105,18 +105,21 @@ func TestPickPlayableURLGivesUpWhenEverythingIsDead(t *testing.T) {
 	}
 }
 
-func TestQualityPrefixesRespectMembership(t *testing.T) {
-	vip := qualityPrefixesFor("auto", true)
-	if len(vip) == 0 || vip[0] != "AI00" {
-		t.Fatalf("vip chain should start at lossless, got %v", vip)
+func TestQualityPrefixesAlwaysReturnFullChain(t *testing.T) {
+	chain := qualityPrefixesFor("auto")
+	if len(chain) == 0 || chain[0] != "AI00" {
+		t.Fatalf("auto chain should start at lossless, got %v", chain)
 	}
-	free := qualityPrefixesFor("auto", false)
-	for _, p := range free {
-		if !containsStr(nonVipPrefixes, p) {
-			t.Fatalf("non-vip chain leaked %q: %v", p, free)
+	for _, want := range []string{"AI00", "F000", "M800", "M500"} {
+		if !containsStr(chain, want) {
+			t.Fatalf("auto chain missing %q: %v", want, chain)
 		}
 	}
-	if free[0] != "M500" {
-		t.Fatalf("non-vip chain should start with M500, got %v", free)
+	flac := qualityPrefixesFor("flac")
+	if len(flac) == 0 || flac[0] != "AI00" {
+		t.Fatalf("flac chain should start at lossless, got %v", flac)
+	}
+	if !containsStr(flac, "M500") {
+		t.Fatalf("flac chain should still fall back to M500, got %v", flac)
 	}
 }
