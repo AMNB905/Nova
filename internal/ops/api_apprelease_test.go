@@ -20,7 +20,7 @@ func TestUpdateAppManifestPreservesForce(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "update", "update.json")
 	orig := `{
-  "latest": {"code":176,"name":"0.7.63","url":"u","fallback":"f","notes":"n","asset":"a","size":1,"sha256":"s"},
+  "latest": {"code":176,"name":"0.7.63","url":"u","fallback":"https://example.com/repo","notes":"n","asset":"a","size":1,"sha256":"s"},
   "force": {"belowCode":29,"message":"旧"}
 }`
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -29,13 +29,16 @@ func TestUpdateAppManifestPreservesForce(t *testing.T) {
 	if err := os.WriteFile(path, []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	latest := appUpdateLatest{Code: 177, Name: "0.7.64", URL: "u2", Fallback: "f2", Notes: "新", Asset: "Nova-0.7.64.apk", Size: 2, SHA256: "d"}
+	latest := appUpdateLatest{Code: 177, Name: "0.7.64", URL: "u2", Notes: "新", Asset: "Nova-0.7.64.apk", Size: 2, SHA256: "d"}
 	if err := updateAppManifest(path, latest); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("fallback")) || bytes.Contains(raw, []byte("example.com")) {
+		t.Fatalf("manifest leaked an external repo: %s", raw)
 	}
 	var doc appUpdateFile
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -59,7 +62,7 @@ func TestHandleAppReleaseValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	update := filepath.Join(dir, "update", "update.json")
-	if err := os.WriteFile(update, []byte(`{"latest":{"code":0,"name":"","url":"","fallback":"","notes":"","asset":"","size":0,"sha256":""}}`), 0o644); err != nil {
+	if err := os.WriteFile(update, []byte(`{"latest":{"code":0,"name":"","url":"","notes":"","asset":"","size":0,"sha256":""}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandler{dataDir: dir}
@@ -105,7 +108,7 @@ func TestHandleAppReleaseViaAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	update := filepath.Join(dir, "update", "update.json")
-	if err := os.WriteFile(update, []byte(`{"latest":{"code":0,"name":"","url":"","fallback":"","notes":"","asset":"","size":0,"sha256":""}}`), 0o644); err != nil {
+	if err := os.WriteFile(update, []byte(`{"latest":{"code":0,"name":"","url":"","notes":"","asset":"","size":0,"sha256":""}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("t", 32)

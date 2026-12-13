@@ -1,7 +1,5 @@
 # ammusic-go
 
-[![ci](https://github.com/AMNB905/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/AMNB905/Nova/actions/workflows/ci.yml)
-
 PHP/Node 版 AMmusic 后端的高并发 Go 重写版。HTTP 路径、参数、返回结构保持兼容（含可选的 `/Music` 部署前缀）。
 
 - 入口：`cmd/ammusic`（服务）、`cmd/amconfig`（从旧 PHP 目录生成配置）

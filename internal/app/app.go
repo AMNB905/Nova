@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -158,12 +159,14 @@ func (a *App) static() {
 		})
 	})
 	a.mux.HandleFunc("/version.json", func(w http.ResponseWriter, r *http.Request) {
-		serveFile(w, r, filepath.Join(data, "version.json"), "application/json; charset=utf-8")
+		// 老客户端仍会读 /version.json；统一回主清单，避免历史文件里残留
+		// 第三方仓库地址或过旧版本。
+		serveManifest(w, r, filepath.Join(data, "update", "update.json"))
 	})
-	// 应用内更新的主路线：清单与安装包都放在自家服务器上，GitHub 只做兜底。
+	// 应用内更新的主路线：清单与安装包都放在自家服务器上。
 	// 走自家 8300 直出，不再经过 GitHub 的 302 跳对象存储，也就没有「下到一半断流」。
 	a.mux.HandleFunc("/update.json", func(w http.ResponseWriter, r *http.Request) {
-		serveFile(w, r, filepath.Join(data, "update", "update.json"), "application/json; charset=utf-8")
+		serveManifest(w, r, filepath.Join(data, "update", "update.json"))
 	})
 	a.mux.HandleFunc("/dl/", func(w http.ResponseWriter, r *http.Request) {
 		if !serveDownload(w, r, data) {
@@ -361,6 +364,49 @@ func serveFile(w http.ResponseWriter, r *http.Request, path, ctype string) {
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+}
+
+// serveManifest 输出更新清单，并剥掉历史遗留的第三方仓库兜底地址。
+// 这样即使发布端仍是旧版本写入了 fallback，客户端也永远看不到仓库地址。
+func serveManifest(w http.ResponseWriter, r *http.Request, path string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		httpx.JSON(w, 404, map[string]any{"code": 404, "msg": "not found", "path": html.EscapeString(r.URL.Path)})
+		return
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err == nil {
+		stripManifestFallback(doc)
+		if latest, ok := doc["latest"].(map[string]any); ok {
+			if u, ok := latest["url"].(string); ok && strings.Contains(u, "github.com/") {
+				asset, _ := latest["asset"].(string)
+				if asset == "" {
+					asset = "Nova-latest.apk"
+				}
+				latest["url"] = "https://music.xiaorou.top/dl/" + asset
+			}
+		}
+		if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
+			raw = append(out, '\n')
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "update.json", time.Now(), bytes.NewReader(raw))
+}
+
+func stripManifestFallback(v any) {
+	switch x := v.(type) {
+	case map[string]any:
+		delete(x, "fallback")
+		for _, val := range x {
+			stripManifestFallback(val)
+		}
+	case []any:
+		for _, val := range x {
+			stripManifestFallback(val)
+		}
+	}
 }
 
 type statusRecorder struct {

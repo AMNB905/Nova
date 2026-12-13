@@ -40,10 +40,9 @@ const (
 	nonceLifespan = 600
 
 	// app-release endpoint constants. Installers are served from the same
-	// music.xiaorou.top host; GitHub is kept only as the update.json fallback.
-	appBaseURL     = "https://music.xiaorou.top"
-	appFallbackURL = "https://github.com/AMNB905/Nova-APP"
-	maxAppNotes    = 4096
+	// music.xiaorou.top host so the manifest never exposes a third-party repo.
+	appBaseURL  = "https://music.xiaorou.top"
+	maxAppNotes = 4096
 )
 
 var (
@@ -458,14 +457,13 @@ type appUpdateFile struct {
 }
 
 type appUpdateLatest struct {
-	Code     int    `json:"code"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Fallback string `json:"fallback"`
-	Notes    string `json:"notes"`
-	Asset    string `json:"asset"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
+	Code   int    `json:"code"`
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Notes  string `json:"notes"`
+	Asset  string `json:"asset"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // handleAppRelease publishes an uploaded APK installer and rewrites update.json
@@ -547,14 +545,13 @@ func (h *apiHandler) handleAppRelease(w http.ResponseWriter, r *http.Request) {
 
 	asset := "Nova-" + version + ".apk"
 	latest := appUpdateLatest{
-		Code:     code,
-		Name:     version,
-		URL:      appBaseURL + "/dl/" + asset,
-		Fallback: appFallbackURL + "/releases/download/v" + version + "/" + asset,
-		Notes:    string(notes),
-		Asset:    asset,
-		Size:     n,
-		SHA256:   digest,
+		Code:   code,
+		Name:   version,
+		URL:    appBaseURL + "/dl/" + asset,
+		Notes:  string(notes),
+		Asset:  asset,
+		Size:   n,
+		SHA256: digest,
 	}
 
 	h.uploadMu.Lock()

@@ -314,6 +314,25 @@ func (r *listenRoom) currentSong() *listenSong {
 	return nil
 }
 
+// applyListenDuration 把播放器实测时长补到房间当前曲目上。
+// 只补「房间还没有时长」的情况：已有非 0 值时保持原样，避免预览片段覆盖完整长度。
+func applyListenDuration(room *listenRoom, durationMs int64) {
+	if room == nil || durationMs < 1000 || len(room.Queue) == 0 {
+		return
+	}
+	idx := room.QueueIndex
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(room.Queue) {
+		idx = len(room.Queue) - 1
+	}
+	if room.Queue[idx].Duration > 0 {
+		return
+	}
+	room.Queue[idx].Duration = int(durationMs / 1000)
+}
+
 func (r *listenRoom) hasMember(uid string) bool {
 	for _, m := range r.Members {
 		if m == uid {
@@ -894,6 +913,12 @@ func (h *handler) listenPush(w http.ResponseWriter, r *http.Request) {
 			room.Playing = boolVal(playing)
 		}
 		room.PushedAtMs = nowMs
+	}
+	// 播放器实测总时长：房主/控制者每次上行都会带 durationMs（毫秒）。
+	// 房间里的曲目元数据很多本来就是 0（搜索接口没给），不补的话一起听页和
+	// 歌词对齐都会把 0 当总时长。只补 0 → 真实值，不覆盖已有值。
+	if me.uid == controller || me.uid == room.HostUID {
+		applyListenDuration(room, int64(intVal(input["durationMs"])))
 	}
 	room.touch()
 	if err := h.writeListenStore(store); err != nil {
