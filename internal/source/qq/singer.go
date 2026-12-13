@@ -262,6 +262,65 @@ type singerTrack struct {
 	} `json:"mv"`
 }
 
+// detailTrack 是网页端歌手详情 getSongInfo[] 的字段（下划线/缩写混排）。
+type detailTrack struct {
+	ID        int64            `json:"songid"`
+	Mid       string           `json:"songmid"`
+	Name      string           `json:"songname"`
+	AlbumMid  string           `json:"albummid"`
+	AlbumName string           `json:"albumname"`
+	Interval  int              `json:"interval"`
+	Size128   int64            `json:"size128"`
+	Size320   int64            `json:"size320"`
+	SizeFLAC  int64            `json:"sizeflac"`
+	SizeHires int64            `json:"sizehires"`
+	Singer    []discoverSinger `json:"singer"`
+	Vid       string           `json:"vid"`
+}
+
+func (t detailTrack) song(fallbackSinger string) singerSongItem {
+	names := make([]string, 0, len(t.Singer))
+	for _, x := range t.Singer {
+		if strings.TrimSpace(x.Name) != "" {
+			names = append(names, x.Name)
+		}
+	}
+	artist := strings.Join(names, "、")
+	if artist == "" {
+		artist = fallbackSinger
+	}
+	size, bitrate := pickQuality(t.SizeFLAC, t.Size320, t.Size128, int64(t.Interval))
+	song := newSong()
+	song.ID = t.Mid
+	song.Name = t.Name
+	song.Artist = artist
+	song.Album = t.AlbumName
+	song.AlbumID = t.AlbumMid
+	song.Duration = t.Interval
+	song.Size = size
+	song.Bitrate = bitrate
+	song.Cover = songCover(t.AlbumMid)
+	song.CoverSmall = smallCover(song.Cover)
+	song.Link = "https://y.qq.com/n/ryqq/songDetail/" + t.Mid
+	song.Extra.o.set("songmid", t.Mid)
+	song.Extra.o.set("song_id", itoa64(t.ID))
+
+	var qs []string
+	if t.Size128 > 0 {
+		qs = append(qs, "128")
+	}
+	if t.Size320 > 0 {
+		qs = append(qs, "320")
+	}
+	if t.SizeFLAC > 0 {
+		qs = append(qs, "flac")
+	}
+	if t.SizeHires > 0 {
+		qs = append(qs, "hires")
+	}
+	return singerSongItem{Song: song, Qualities: qs, HasMV: t.Vid != ""}
+}
+
 func (t singerTrack) song(fallbackSinger string) singerSongItem {
 	mid := strings.TrimSpace(t.Mid)
 	name := strings.TrimSpace(t.Name)
@@ -402,13 +461,12 @@ func (s *server) singerHomepage(ctx context.Context, cookieStr, singerMid string
 	var (
 		detail    *OObj
 		albumsRes *singerAlbumResult
-		songsRes  *singerSongResult
 		detailErr error
 		albumErr  error
 		songErr   error
 		wg        sync.WaitGroup
 	)
-	wg.Add(3)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		detail, detailErr = s.singerDetailRaw(ctx, cookieStr, singerMid)
@@ -416,10 +474,6 @@ func (s *server) singerHomepage(ctx context.Context, cookieStr, singerMid string
 	go func() {
 		defer wg.Done()
 		albumsRes, albumErr = s.singerAlbums(ctx, cookieStr, singerMid, 0, albums)
-	}()
-	go func() {
-		defer wg.Done()
-		songsRes, songErr = s.singerSongs(ctx, cookieStr, singerMid, "", 0, songs)
 	}()
 	wg.Wait()
 
@@ -442,6 +496,29 @@ func (s *server) singerHomepage(ctx context.Context, cookieStr, singerMid string
 		out.AlbumTotal = int(jint(detail.get("total_album")))
 		out.SongTotal = int(jint(detail.get("total_song")))
 		out.MVTotal = int(jint(detail.get("total_mv")))
+
+		// getSongInfo 是网页端按热度排好的 30 首，优先用它做「热门歌曲」；
+		// SongListInter 是按发行时间倒序，适合完整歌曲列表，不适合主页。
+		if list := jarr(detail.get("getSongInfo")); len(list) > 0 {
+			limit := songs
+			if limit > len(list) {
+				limit = len(list)
+			}
+			for _, iv := range list[:limit] {
+				info := jobj(iv)
+				if info == nil {
+					continue
+				}
+				var tr detailTrack
+				if raw, err := json.Marshal(info); err == nil {
+					_ = json.Unmarshal(raw, &tr)
+				}
+				if strings.TrimSpace(tr.Mid) == "" {
+					continue
+				}
+				out.Songs = append(out.Songs, tr.song(out.Singer.Name))
+			}
+		}
 	}
 
 	if albumsRes != nil {
@@ -450,14 +527,15 @@ func (s *server) singerHomepage(ctx context.Context, cookieStr, singerMid string
 			out.AlbumTotal = albumsRes.Total
 		}
 	}
-	if songsRes != nil {
-		out.Songs = songsRes.Songs
-		if songsRes.Total > 0 {
-			out.SongTotal = songsRes.Total
-		}
-		for i := range out.Songs {
-			if out.Songs[i].Artist == "" {
-				out.Songs[i].Artist = out.Singer.Name
+
+	// 详情页没有热门歌曲时再退回歌曲列表接口，保证主页不会空着。
+	if len(out.Songs) == 0 {
+		songsRes, err := s.singerSongs(ctx, cookieStr, singerMid, out.Singer.Name, 0, songs)
+		songErr = err
+		if songsRes != nil {
+			out.Songs = songsRes.Songs
+			if songsRes.Total > 0 {
+				out.SongTotal = songsRes.Total
 			}
 		}
 	}

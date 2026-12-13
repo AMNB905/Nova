@@ -1,6 +1,7 @@
 package qq
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -162,6 +163,43 @@ func TestSingerSongsMapsPlayableSong(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"song_id":"649556373"`) {
 		t.Fatalf("extra.song_id missing: %s", rec.Body.String())
+	}
+}
+
+func TestSingerHomepagePrefersDetailHotSongs(t *testing.T) {
+	s, _ := newDiscoverServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"req_0":{"code":0,"data":{"total":43,"albumList":[
+			{"albumID":1458791,"albumMid":"003RMaRI1iFoYd","albumName":"周杰伦的床边故事"}
+		]}}}`))
+	})
+	detail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("singermid"); got != "0025NhlN2yWrP4" {
+			t.Errorf("singermid = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"getSingerInfo":{"Fsinger_id":4558,"Fsinger_mid":"0025NhlN2yWrP4","Fsinger_name":"周杰伦","Fother_name":"Jay Chou"},
+			"singerBrief":"简介","total_album":32,"total_song":979,"total_mv":808,
+			"getSongInfo":[{"songid":97773,"songmid":"0039MnYb0qxYhV","songname":"晴天","albummid":"000MkMni19ClKG","albumname":"叶惠美",
+			 "interval":269,"size128":4305728,"size320":10764304,"sizeflac":55397039,"vid":"t0032kwa29w",
+			 "singer":[{"name":"周杰伦"}]}]}`))
+	}))
+	defer detail.Close()
+	t.Setenv("QQ_SINGER_DETAIL_ENDPOINT", detail.URL)
+
+	out, err := s.singerHomepage(context.Background(), s.cookieText(context.Background()), "0025NhlN2yWrP4", 1, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Singer.Name != "周杰伦" || out.Brief != "简介" || out.MVTotal != 808 {
+		t.Fatalf("singer = %+v brief=%q mv=%d", out.Singer, out.Brief, out.MVTotal)
+	}
+	if out.AlbumTotal != 43 || out.SongTotal != 979 {
+		t.Fatalf("album/song total = %d/%d", out.AlbumTotal, out.SongTotal)
+	}
+	if len(out.Songs) != 1 || out.Songs[0].Name != "晴天" || out.Songs[0].Artist != "周杰伦" {
+		t.Fatalf("songs = %+v", out.Songs)
+	}
+	if out.Songs[0].Size != 55397039 || !out.Songs[0].HasMV {
+		t.Fatalf("song = %+v", out.Songs[0])
 	}
 }
 
