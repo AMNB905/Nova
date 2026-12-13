@@ -19,14 +19,18 @@ import (
 // ---------------------------------------------------------------------------
 
 func (rt *router) webGET(r *http.Request, target string) (*upstream.Response, error) {
+	headers := map[string]string{
+		"User-Agent": neWebUA,
+		"Referer":    neBase + "/",
+		"Accept":     "application/json",
+	}
+	if ck := rt.loginCookie(r); ck != "" {
+		headers["Cookie"] = ck
+	}
 	return rt.d.Up.DoRetry(r.Context(), upstream.Request{
-		Method: http.MethodGet,
-		URL:    target,
-		Headers: map[string]string{
-			"User-Agent": neWebUA,
-			"Referer":    neBase + "/",
-			"Accept":     "application/json",
-		},
+		Method:  http.MethodGet,
+		URL:     target,
+		Headers: headers,
 		Timeout: 12 * time.Second,
 	})
 }

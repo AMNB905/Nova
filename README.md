@@ -196,3 +196,25 @@ go run ./cmd/amconfig \
 头像不在接口里下发，按 `T001R{size}x{size}M000{mid}.jpg` 拼接；专辑封面同理走
 `T002R300x300M000{albumMid}.jpg`。`SingerInfoServer` 是 JCE 通道、
 `UnifiedHomepage` 需要 `encryptUin`，两者都没有纳入。
+
+## 网易云歌手接口（内置）
+
+`C:\逆向\netease-api\internal\netease\artist.go` 的歌手能力已并入
+`internal/source/wy/artist.go`，不依赖 netease-api 进程。`/wy/api/singer/*`
+是主路由，`/wy/api/artist/*` 是同一组 handler 的别名，方便从逆向服务直接迁移。
+所有接口都需要与 `/wy/api/*` 相同的设备票据；登录 Cookie 会一并带给上游，
+粉丝数和关注状态因此是当前账号视角。
+
+| 路由 | 参数 | 说明 |
+|---|---|---|
+| `GET /wy/api/singer/search` | `q,limit,offset` | 歌手搜索，返回 `id/name/alias/avatar/album_size/music_size` |
+| `GET /wy/api/singer` | `id,albums,songs` | 歌手主页聚合：头像、封面、简介、粉丝、作品数、专辑、热门歌曲 |
+| `GET /wy/api/singer/avatar` | `id,size` | 头像 URL，`size` 形如 `200y200` |
+| `GET /wy/api/singer/albums` | `id,limit,offset` | 专辑列表，返回发行日期、公司、类型、曲目数 |
+| `GET /wy/api/singer/songs` | `id,limit,offset` | 歌曲列表，按热度排序，带 `size/bitrate/qualities/has_mv/is_vip` |
+| `GET /wy/api/singer/detail` | `id` | 歌手资料 + 50 首热门歌曲 |
+
+歌手歌曲原始 weapi 响应只有基础字段，服务端会再调一次
+`/api/v3/song/detail` 补 `h/sq/l/hr`，所以列表里的 `size/bitrate/qualities`
+不是 0。头像 CDN 用 `?param=WxH` 缩放，`size` 只接受数字 `y` 数字，避免把
+任意串拼进 URL。
