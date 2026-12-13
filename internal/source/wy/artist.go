@@ -462,6 +462,12 @@ func (rt *router) artistHome(r *http.Request, id int64, albums, songs int) (*art
 	if len(hot) > songs {
 		hot = hot[:songs]
 	}
+	// 详情页失败时兜底走歌曲列表，避免主页只剩头部和专辑。
+	if len(hot) == 0 {
+		if list, err := rt.artistSongs(r, id, songs, 0); err == nil {
+			hot = list.Songs
+		}
+	}
 	out.Songs = hot
 	if out.Artist.Name == "" && detail != nil {
 		out.Artist.Name = detail.Name
