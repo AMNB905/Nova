@@ -177,3 +177,22 @@ go run ./cmd/amconfig \
 | `GET /rev/qq/song/{mid}(/url)(/wiki)` | 同名路径 | 详情、地址、百科 |
 
 两台服务自己的完整接口清单分别见各自 README（`C:\逆向\netease-api`、`C:\逆向\qqmusic-api`）。
+
+## QQ 歌手接口（内置）
+
+`C:\逆向\QQ音乐歌手接口逆向报告.md` 的歌手能力已并入 `internal/source/qq/singer.go`，
+不再依赖 `qqmusic-api` 进程；Cookie 仍走 CookieStore，面板换 Cookie 立即生效。
+所有接口都需要与 `/qq/api/*` 相同的设备票据。
+
+| 路由 | 参数 | 说明 |
+|---|---|---|
+| `GET /qq/api/singer/search` | `q,page,n` | 歌手搜索，返回 `singer_id/mid/name/other_name/pic_url/concern_num` |
+| `GET /qq/api/singer` | `mid,albums,songs` | 歌手主页聚合：简介、头像、专辑、热门歌曲 |
+| `GET /qq/api/singer/avatar` | `mid,size` | 头像 URL，尺寸归一到 `150/300/500` |
+| `GET /qq/api/singer/albums` | `mid,page,n` | 专辑列表（按发行时间倒序） |
+| `GET /qq/api/singer/songs` | `mid,page,n,name` | 歌曲列表，返回 App 统一的 `Song` 结构 |
+| `GET /qq/api/singer/detail` | `mid` | 网页端歌手详情原始 JSON |
+
+头像不在接口里下发，按 `T001R{size}x{size}M000{mid}.jpg` 拼接；专辑封面同理走
+`T002R300x300M000{albumMid}.jpg`。`SingerInfoServer` 是 JCE 通道、
+`UnifiedHomepage` 需要 `encryptUin`，两者都没有纳入。

@@ -48,6 +48,7 @@ var qqAllowed = map[string]bool{
 	"ai-similar": true,
 	"search":     true,
 	"song":       true,
+	"singer":     true,
 	"raw":        true,
 }
 

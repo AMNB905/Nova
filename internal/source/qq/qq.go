@@ -51,6 +51,12 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		"/qq/api/playlist/detail",
 		"/qq/api/album/search",
 		"/qq/api/album/detail",
+		"/qq/api/singer/search",
+		"/qq/api/singer",
+		"/qq/api/singer/avatar",
+		"/qq/api/singer/albums",
+		"/qq/api/singer/songs",
+		"/qq/api/singer/detail",
 		"/qq/api/profile/playlists",
 		"/qq/api/profile/favorites",
 		"/qq/api/profile/info",
@@ -147,6 +153,18 @@ func (s *server) dispatch(w http.ResponseWriter, r *http.Request, rel string) {
 		s.handleAlbumSearch(w, r)
 	case "/api/album/detail":
 		s.handleAlbumDetail(w, r)
+	case "/api/singer/search":
+		s.handleSingerSearch(w, r)
+	case "/api/singer":
+		s.handleSingerHomepage(w, r)
+	case "/api/singer/avatar":
+		s.handleSingerAvatar(w, r)
+	case "/api/singer/albums":
+		s.handleSingerAlbums(w, r)
+	case "/api/singer/songs":
+		s.handleSingerSongs(w, r)
+	case "/api/singer/detail":
+		s.handleSingerDetail(w, r)
 	case "/api/profile/playlists":
 		s.handleProfilePlaylists(w, r)
 	case "/api/profile/favorites":

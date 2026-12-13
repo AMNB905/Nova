@@ -28,7 +28,9 @@ func (s *server) cacheableQuery(method, rel string) bool {
 		"/api/recommend", "/api/similar", "/api/relate", "/api/wiki", "/api/ai-similar",
 		"/api/mv/categories", "/api/mv/list", "/api/mv/info",
 		"/api/playlist/search", "/api/playlist/categories", "/api/playlist/category", "/api/playlist/detail",
-		"/api/album/search", "/api/album/detail":
+		"/api/album/search", "/api/album/detail",
+		"/api/singer/search", "/api/singer", "/api/singer/avatar",
+		"/api/singer/albums", "/api/singer/songs", "/api/singer/detail":
 		return true
 	default:
 		return false
