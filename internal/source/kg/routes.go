@@ -16,6 +16,13 @@ func kgFail(w http.ResponseWriter, status int, err error) {
 	if err != nil {
 		msg = err.Error()
 	}
+	if status == http.StatusBadGateway {
+		// Cloudflare/tunnel replaces origin 502 responses with a generic plain
+		// "error code: 502" page. Keep the JSON envelope code (502) while
+		// replying HTTP 424 so clients still receive the real error message.
+		httpx.FailStatus(w, http.StatusFailedDependency, status, msg)
+		return
+	}
 	httpx.Fail(w, status, msg)
 }
 
@@ -609,7 +616,7 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 			return
 		}
 		if created == nil {
-			httpx.Fail(w, 502, "酷狗歌单创建失败：未返回歌单编号")
+			kgFail(w, 502, errors.New("酷狗歌单创建失败：未返回歌单编号"))
 			return
 		}
 		httpx.OK200(w, created)

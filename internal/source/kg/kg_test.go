@@ -737,9 +737,9 @@ func TestHTTPValidationErrors(t *testing.T) {
 		{http.MethodGet, "/kg/api/comments", "", 400},
 		{http.MethodGet, "/kg/api/comments/replies", "", 400},
 		{http.MethodGet, "/kg/api/playlist/songs", "", 400},
-		{http.MethodPost, "/kg/api/playlist/create", `{}`, 502}, // no cookie -> 请先登录
+		{http.MethodPost, "/kg/api/playlist/create", `{}`, 424}, // no cookie -> 请先登录 (HTTP 424 避免 Cloudflare 吞掉 502 JSON)
 		{http.MethodPost, "/kg/api/like", `{}`, 400},
-		{http.MethodGet, "/kg/api/playlists", "", 502}, // no cookie -> 请先登录
+		{http.MethodGet, "/kg/api/playlists", "", 424}, // no cookie -> 请先登录 (HTTP 424 避免 Cloudflare 吞掉 502 JSON)
 		{http.MethodPost, "/kg/api/album/collect", `{}`, 400},
 		{http.MethodPost, "/kg/api/artist/follow", `{}`, 400},
 	}
