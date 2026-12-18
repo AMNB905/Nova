@@ -75,13 +75,19 @@ func (s *service) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, 400, "需要 cookie 字段")
 		return
 	}
-	edition := Concept
+	edition := s.edition
 	if editionRaw != "" {
 		switch strings.ToLower(editionRaw) {
 		case "concept":
-			edition = Concept
+			if edition.StoredValue != Concept.StoredValue {
+				httpx.Fail(w, 400, "该接口仅支持酷狗音乐（standard），概念版请使用 /kg")
+				return
+			}
 		case "standard":
-			edition = Standard
+			if edition.StoredValue != Standard.StoredValue {
+				httpx.Fail(w, 400, "该接口仅支持酷狗概念版（concept），酷狗音乐请使用 /kugou")
+				return
+			}
 		default:
 			httpx.Fail(w, 400, "edition 仅支持 concept 或 standard")
 			return
@@ -98,6 +104,7 @@ func (s *service) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.resetCheckInState()
+	s.notifyCheckIn()
 	sess := s.inspectSession(cookie)
 	httpx.OK200(w, struct {
 		Updated bool    `json:"updated"`
@@ -752,6 +759,14 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 		httpx.OK200(w, map[string]any{"songs": songs})
 		return
 
+	case "/api/checkin/status":
+		if r.Method != http.MethodGet {
+			httpx.Fail(w, 405, "GET only")
+			return
+		}
+		httpx.OK200(w, s.checkInStatusSnapshot())
+		return
+
 	case "/api/checkin":
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
 			httpx.Fail(w, 405, "GET or POST only")
@@ -846,13 +861,19 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 			return
 		}
 		editionParam := firstNonEmpty(q.Get("edition"), q.Get("mode"))
-		edition := Concept
+		edition := s.edition
 		if editionParam != "" {
 			switch strings.ToLower(editionParam) {
 			case "concept":
-				edition = Concept
+				if edition.StoredValue != Concept.StoredValue {
+					httpx.Fail(w, 400, "该接口仅支持酷狗音乐（standard），概念版请使用 /kg")
+					return
+				}
 			case "standard":
-				edition = Standard
+				if edition.StoredValue != Standard.StoredValue {
+					httpx.Fail(w, 400, "该接口仅支持酷狗概念版（concept），酷狗音乐请使用 /kugou")
+					return
+				}
 			default:
 				httpx.Fail(w, 400, "edition 仅支持 concept 或 standard")
 				return

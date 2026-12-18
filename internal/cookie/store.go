@@ -22,12 +22,13 @@ import (
 )
 
 const (
-	QQ   = "qqCookie"
-	WY   = "wyCookie"
-	WYQR = "wyQrCookie"
-	QS   = "qsCookie"
-	BD   = "bdCredentials"
-	KG   = "kgCookie"
+	QQ    = "qqCookie"
+	WY    = "wyCookie"
+	WYQR  = "wyQrCookie"
+	QS    = "qsCookie"
+	BD    = "bdCredentials"
+	KG    = "kgCookie"
+	KGStd = "kgStandardCookie"
 )
 
 var ErrPersistence = errors.New("credential persistence failed")
@@ -60,7 +61,7 @@ type Store struct {
 	kv        cache.KV
 	fileDir   string
 	configMu  sync.RWMutex
-	sourceMu  [6]sync.RWMutex
+	sourceMu  [7]sync.RWMutex
 	defaults  map[string]string
 	fallbacks map[string]fallback
 }
@@ -71,7 +72,7 @@ func New(kv cache.KV, fileDir string) *Store {
 
 func validName(name string) bool {
 	switch name {
-	case QQ, WY, WYQR, QS, BD, KG:
+	case QQ, WY, WYQR, QS, BD, KG, KGStd:
 		return true
 	}
 	return false
@@ -90,6 +91,8 @@ func (s *Store) sourceLock(name string) *sync.RWMutex {
 		index = 4
 	case KG:
 		index = 5
+	case KGStd:
+		index = 6
 	}
 	return &s.sourceMu[index]
 }

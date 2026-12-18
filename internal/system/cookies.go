@@ -29,7 +29,8 @@ func cookieSources() []cookieSource {
 		{"wy_qr", "网易云(扫码)", "全局扫码 Cookie（歌单接口优先使用；个人扫码不会自动覆盖）", cookie.WYQR, "cookie"},
 		{"qs", "汽水音乐", "全局 sessionid Cookie；清除覆盖后使用部署 Cookie 文件", cookie.QS, "cookie"},
 		{"bd", "波点音乐", "结构化 uid/token/devId 凭据；清除覆盖后使用部署凭据文件", cookie.BD, "credentials"},
-		{"kg", "酷狗音乐", "全局酷狗登录 Cookie；支持扫码登录或手动粘贴", cookie.KG, "cookie"},
+		{"kg", "酷狗概念版", "全局酷狗概念版登录 Cookie；支持扫码登录或手动粘贴", cookie.KG, "cookie"},
+		{"kg_std", "酷狗音乐", "全局酷狗音乐登录 Cookie；支持扫码登录或手动粘贴", cookie.KGStd, "cookie"},
 	}
 }
 
@@ -74,8 +75,17 @@ func (s *srv) bodianPath() string {
 	return "data/bodian/credentials.json"
 }
 
-func (s *srv) kgSnapshot() cookie.Snapshot {
-	snap := kg.AdminCredentialSnapshot()
+func isKugouStore(store string) bool { return store == cookie.KG || store == cookie.KGStd }
+
+func kugouEditionOf(src cookieSource) string {
+	if src.store == cookie.KGStd {
+		return "standard"
+	}
+	return "concept"
+}
+
+func (s *srv) kgSnapshot(edition string) cookie.Snapshot {
+	snap := kg.AdminCredentialSnapshot(edition)
 	out := cookie.Snapshot{Value: snap.Cookie, Source: "酷狗部署凭据文件", Managed: snap.Exists, Persisted: snap.Exists}
 	if snap.Exists && !snap.UpdatedAt.IsZero() {
 		out.UpdatedAt = snap.UpdatedAt.Unix()
@@ -88,8 +98,8 @@ func (s *srv) sourceSnapshot(r *http.Request, src cookieSource) (cookie.Snapshot
 	if src.store == cookie.BD {
 		return bd.CredentialSnapshot(r.Context(), s.bodianPath())
 	}
-	if src.store == cookie.KG {
-		return s.kgSnapshot(), nil
+	if isKugouStore(src.store) {
+		return s.kgSnapshot(kugouEditionOf(src)), nil
 	}
 	if s.d == nil || s.d.Cookies == nil {
 		return cookie.Snapshot{}, cookie.ErrPersistence
@@ -134,8 +144,8 @@ func (s *srv) cookieList(r *http.Request) []cookieItem {
 		path := filepath.Join(dataDir(s.d), "cookies", src.store+".json")
 		if src.store == cookie.BD {
 			path = filepath.Join(s.bodianPath()+".managed", cookie.BD+".json")
-		} else if src.store == cookie.KG {
-			path = kg.AdminCredentialPath()
+		} else if isKugouStore(src.store) {
+			path = kg.AdminCredentialPath(kugouEditionOf(src))
 		}
 		if st, err := os.Stat(path); err == nil && !st.IsDir() {
 			item.FileExists, item.FileBytes = true, st.Size()
@@ -232,8 +242,8 @@ func (s *srv) actionCookieSave(w http.ResponseWriter, r *http.Request) {
 	var out cookie.Snapshot
 	if src.store == cookie.BD {
 		out, err = bd.SaveCredentials(r.Context(), s.bodianPath(), raw)
-	} else if src.store == cookie.KG {
-		edition, _ := body["edition"].(string)
+	} else if isKugouStore(src.store) {
+		edition := kugouEditionOf(src)
 		if _, _, kgErr := kg.AdminSave(raw, edition); kgErr != nil {
 			if errors.Is(kgErr, cookie.ErrInvalid) || strings.Contains(kgErr.Error(), "cookie") {
 				err = cookie.ErrInvalid
@@ -241,7 +251,7 @@ func (s *srv) actionCookieSave(w http.ResponseWriter, r *http.Request) {
 				err = kgErr
 			}
 		} else {
-			out = s.kgSnapshot()
+			out = s.kgSnapshot(edition)
 		}
 	} else if s.d != nil && s.d.Cookies != nil {
 		out, err = s.d.Cookies.SaveDetailed(r.Context(), src.store, raw)
@@ -279,11 +289,12 @@ func (s *srv) actionCookieReset(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if src.store == cookie.BD {
 		out, err = bd.ResetCredentials(r.Context(), s.bodianPath())
-	} else if src.store == cookie.KG {
-		if clearErr := kg.AdminClear(); clearErr != nil {
+	} else if isKugouStore(src.store) {
+		edition := kugouEditionOf(src)
+		if clearErr := kg.AdminClear(edition); clearErr != nil {
 			err = clearErr
 		} else {
-			out = s.kgSnapshot()
+			out = s.kgSnapshot(edition)
 		}
 	} else if s.d != nil && s.d.Cookies != nil {
 		out, err = s.d.Cookies.Reset(r.Context(), src.store)

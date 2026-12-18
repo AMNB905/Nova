@@ -1,5 +1,7 @@
-// Package kg ports the Kugou Music Concept (酷狗概念版) source module extracted
-// from Songguo-SONG (松果音乐 v1.0.39) to Go.
+// Package kg ports the Kugou Music (酷狗音乐 /kugou) and Kugou Music Concept
+// (酷狗概念版 /kg) source modules extracted from Songguo-SONG (松果音乐 v1.0.39)
+// to Go. Both modules share one implementation and one song identity space; each
+// mount keeps its own credential file and client protocol parameters.
 //
 // It covers the whole Kugou business surface used by the client:
 //   - dual client editions (concept / standard) sharing one song identity space
@@ -10,15 +12,17 @@
 //   - comments and replies
 //   - QR login (with device registration) and account binding
 //   - cloud playlists (list/create/delete/add/remove), liked songs
-//   - daily recommendations, daily concept check-in, collected albums,
-//     followed artists and VIP state
+//   - daily recommendations, daily concept check-in (with server-side
+//     automatic daily claiming), collected albums, followed artists and VIP state
 //
-// Routes are mounted under /kg (mirroring the /bd, /qq style modules).
+// Routes are mounted under /kg (酷狗概念版) and /kugou (酷狗音乐).
 package kg
 
 import (
 	"net/http"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"ammusic/internal/cache"
@@ -28,13 +32,17 @@ import (
 )
 
 const (
-	defaultCookieFile = "data/kugou/cookie.txt"
-	defaultAdminFile  = "data/kugou/admin_token.txt"
+	defaultCookieFile         = "data/kugou/cookie.txt"
+	defaultStandardCookieFile = "data/kugou/cookie_standard.txt"
+	defaultAdminFile          = "data/kugou/admin_token.txt"
 )
 
-// defaultService is the process-wide instance created by Register. It lets the
-// admin backend reuse QR login and credential management directly.
-var defaultService *service
+// defaultServices holds the process-wide instances created by Register. It lets
+// the admin backend reuse QR login and credential management directly.
+var (
+	defaultServicesMu sync.RWMutex
+	defaultServices   = map[string]*service{}
+)
 
 var rootEndpoints = []string{
 	"/api/health", "/api/session", "/api/credentials",
@@ -45,7 +53,7 @@ var rootEndpoints = []string{
 	"/api/link", "/api/lyrics",
 	"/api/comments", "/api/comments/replies",
 	"/api/playlists", "/api/playlist/create", "/api/playlist/delete", "/api/playlist/add", "/api/playlist/remove",
-	"/api/like", "/api/daily", "/api/checkin",
+	"/api/like", "/api/daily", "/api/checkin", "/api/checkin/status",
 	"/api/albums/collected", "/api/album/collect",
 	"/api/artists/followed", "/api/artist/follow",
 	"/api/qr/create", "/api/qr/check", "/api/qr/image",
@@ -59,21 +67,18 @@ type service struct {
 	catalog     *responseCache
 	qr          *qrStore
 	commentsMid string
+	edition     Edition
+	prefix      string
 
-	checkInMu    chan struct{}
-	checkInRetry map[string]time.Time
-	checkInDone  map[string]bool
+	checkInMu        chan struct{}
+	checkInRetry     map[string]time.Time
+	checkInDone      map[string]bool
+	checkInWake      chan struct{}
+	checkInStateMu   sync.Mutex
+	checkInStatePath string
 }
 
-// Register mounts the Kugou Concept routes under /kg on mux.
-func Register(mux *http.ServeMux, d *deps.Deps) {
-	s := newService(d)
-	defaultService = s
-	mux.HandleFunc("/kg", s.handle)
-	mux.HandleFunc("/kg/", s.handle)
-}
-
-func newService(d *deps.Deps) *service {
+func kugouPaths(d *deps.Deps) (cookieFile, standardFile, adminFile string) {
 	if d == nil {
 		d = &deps.Deps{}
 	}
@@ -81,32 +86,91 @@ func newService(d *deps.Deps) *service {
 	if cfg == nil {
 		cfg = config.Default()
 	}
-	cookieFile := strings.TrimSpace(cfg.Kugou.CookieFile)
+	cookieFile = strings.TrimSpace(cfg.Kugou.CookieFile)
 	if cookieFile == "" {
 		cookieFile = defaultCookieFile
 	}
-	adminFile := strings.TrimSpace(cfg.Kugou.AdminTokenFile)
+	standardFile = strings.TrimSpace(cfg.Kugou.StandardCookieFile)
+	if standardFile == "" {
+		standardFile = filepath.Join(filepath.Dir(cookieFile), "cookie_standard.txt")
+		if filepath.Clean(cookieFile) == filepath.Clean(defaultCookieFile) {
+			standardFile = defaultStandardCookieFile
+		}
+	}
+	adminFile = strings.TrimSpace(cfg.Kugou.AdminTokenFile)
 	if adminFile == "" {
 		adminFile = defaultAdminFile
 	}
-	s := &service{
+	return cookieFile, standardFile, adminFile
+}
+
+func newServiceWith(d *deps.Deps, edition Edition, cookieFile, adminFile, prefix string) *service {
+	if d == nil {
+		d = &deps.Deps{}
+	}
+	statePath := ""
+	if edition.StoredValue == Concept.StoredValue {
+		statePath = filepath.Join(filepath.Dir(cookieFile), "checkin_state.json")
+	}
+	return &service{
 		client: &http.Client{
 			Timeout: 15 * time.Second,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
 		},
-		kv:           d.KV,
-		creds:        newCredStore(cookieFile),
-		adminFile:    adminFile,
-		catalog:      newResponseCache(80, 5*time.Minute),
-		qr:           newQRStore(),
-		commentsMid:  bigIntFromBytesDecimal(md5Bytes(randomUUIDv4())),
-		checkInMu:    make(chan struct{}, 1),
-		checkInRetry: make(map[string]time.Time),
-		checkInDone:  make(map[string]bool),
+		kv:               d.KV,
+		creds:            newCredStore(cookieFile),
+		adminFile:        adminFile,
+		catalog:          newResponseCache(80, 5*time.Minute),
+		qr:               newQRStore(),
+		commentsMid:      bigIntFromBytesDecimal(md5Bytes(randomUUIDv4())),
+		edition:          edition,
+		prefix:           prefix,
+		checkInMu:        make(chan struct{}, 1),
+		checkInRetry:     make(map[string]time.Time),
+		checkInDone:      make(map[string]bool),
+		checkInWake:      make(chan struct{}, 1),
+		checkInStatePath: statePath,
 	}
-	return s
+}
+
+// newService builds the default Concept edition service (used by tests).
+func newService(d *deps.Deps) *service {
+	cookieFile, _, adminFile := kugouPaths(d)
+	return newServiceWith(d, Concept, cookieFile, adminFile, "/kg")
+}
+
+func setDefaultService(s *service) {
+	if s == nil {
+		return
+	}
+	defaultServicesMu.Lock()
+	defaultServices[s.edition.StoredValue] = s
+	defaultServicesMu.Unlock()
+}
+
+func serviceFor(edition Edition) *service {
+	defaultServicesMu.RLock()
+	defer defaultServicesMu.RUnlock()
+	return defaultServices[edition.StoredValue]
+}
+
+// Register mounts the Kugou Concept routes under /kg and the standard Kugou
+// routes under /kugou on mux.
+func Register(mux *http.ServeMux, d *deps.Deps) {
+	cookieFile, standardFile, adminFile := kugouPaths(d)
+	concept := newServiceWith(d, Concept, cookieFile, adminFile, "/kg")
+	standard := newServiceWith(d, Standard, standardFile, adminFile, "/kugou")
+	setDefaultService(concept)
+	setDefaultService(standard)
+	concept.mount(mux)
+	standard.mount(mux)
+}
+
+func (s *service) mount(mux *http.ServeMux) {
+	mux.HandleFunc(s.prefix, s.handle)
+	mux.HandleFunc(s.prefix+"/", s.handle)
 }
 
 func (s *service) handle(w http.ResponseWriter, r *http.Request) {
@@ -117,11 +181,15 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	if p == "" {
 		p = "/"
 	}
+	prefix := s.prefix
+	if prefix == "" {
+		prefix = "/kg"
+	}
 	switch {
-	case p == "/kg":
+	case p == prefix:
 		p = "/"
-	case strings.HasPrefix(p, "/kg/"):
-		p = p[len("/kg"):]
+	case strings.HasPrefix(p, prefix+"/"):
+		p = p[len(prefix):]
 	}
 	s.route(w, r, p)
 }
@@ -133,7 +201,7 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 			Version   int      `json:"version"`
 			Edition   string   `json:"edition"`
 			Endpoints []string `json:"endpoints"`
-		}{"am-kugou", 1, editionFromCookie(s.creds.Cookie()).StoredValue, rootEndpoints})
+		}{"am-kugou", 1, s.edition.StoredValue, rootEndpoints})
 		return
 	}
 	if p == "/api/health" || p == "/healthz" {

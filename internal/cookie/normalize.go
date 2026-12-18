@@ -218,7 +218,7 @@ func normalizeFor(name, raw string) (string, []string, error) {
 		if !hasAny("sessionid", "sessionid_ss", "sessionid_v2", "sessionid_ss_v2") {
 			missing = append(missing, "sessionid")
 		}
-	case KG:
+	case KG, KGStd:
 		if !hasAny("userid", "user_id") {
 			missing = append(missing, "userid")
 		}

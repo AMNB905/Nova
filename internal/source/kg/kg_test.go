@@ -599,8 +599,13 @@ func TestHTTPCredentialsAdminFlow(t *testing.T) {
 	if status != 400 {
 		t.Fatalf("invalid cookie status=%d, want 400", status)
 	}
-	// Valid JSON body with explicit standard edition.
+	// The concept module rejects a standard-edition credential push and points to /kugou.
 	status, env := doJSON(t, mux, http.MethodPost, "/kg/api/credentials", `{"cookie":"`+cookie+`","edition":"standard"}`, map[string]string{"X-KG-Token": "secret-token"})
+	if status != 400 {
+		t.Fatalf("concept module accepted standard edition: status=%d env=%+v", status, env)
+	}
+	// Valid JSON body saves the concept edition.
+	status, env = doJSON(t, mux, http.MethodPost, "/kg/api/credentials", `{"cookie":"`+cookie+`","edition":"concept"}`, map[string]string{"X-KG-Token": "secret-token"})
 	if status != 200 || env.Code != 200 {
 		t.Fatalf("credentials save status=%d env=%+v", status, env)
 	}
@@ -613,13 +618,13 @@ func TestHTTPCredentialsAdminFlow(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &saved); err != nil {
 		t.Fatalf("credentials data: %v", err)
 	}
-	if !saved.Updated || saved.UserID != "123456" || saved.Edition != "standard" || !saved.Session.LoggedIn {
+	if !saved.Updated || saved.UserID != "123456" || saved.Edition != "concept" || !saved.Session.LoggedIn {
 		t.Fatalf("saved = %+v", saved)
 	}
 	if saved.Session.Nickname != "tester" || saved.Session.AvatarURL == "" || saved.Session.VIPType != 3 {
 		t.Fatalf("session = %+v", saved.Session)
 	}
-	if got := s.creds.Cookie(); !strings.Contains(got, "song_kugou_edition=standard") {
+	if got := s.creds.Cookie(); !strings.Contains(got, "song_kugou_edition=concept") {
 		t.Fatalf("stored cookie = %q", got)
 	}
 	status, env = doJSON(t, mux, http.MethodGet, "/kg/api/health", "", nil)
@@ -633,7 +638,7 @@ func TestHTTPCredentialsAdminFlow(t *testing.T) {
 		CredState string `json:"credentialState"`
 	}
 	_ = json.Unmarshal(env.Data, &health)
-	if !health.LoggedIn || health.UserID != "123456" || health.Edition != "standard" || health.CredState != "loaded" {
+	if !health.LoggedIn || health.UserID != "123456" || health.Edition != "concept" || health.CredState != "loaded" {
 		t.Fatalf("health after login = %+v", health)
 	}
 	// Logout clears the cookie.
@@ -645,6 +650,75 @@ func TestHTTPCredentialsAdminFlow(t *testing.T) {
 	_ = json.Unmarshal(env.Data, &health)
 	if status != 200 || health.LoggedIn || health.CredState != "missing" {
 		t.Fatalf("health after logout = %+v (status %d)", health, status)
+	}
+}
+
+func TestDualModulesAndAutoCheckInState(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Kugou.CookieFile = filepath.Join(dir, "cookie.txt")
+	cfg.Kugou.StandardCookieFile = filepath.Join(dir, "cookie_standard.txt")
+	cfg.Kugou.AdminTokenFile = filepath.Join(dir, "admin_token.txt")
+	if err := os.WriteFile(cfg.Kugou.AdminTokenFile, []byte("secret-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	Register(mux, &deps.Deps{Cfg: cfg})
+	admin := map[string]string{"X-KG-Token": "secret-token"}
+	cookie := "userid=778899; token=tok2; mid=m2; dfid=d2; nickname=dual"
+
+	status, env := doJSON(t, mux, http.MethodGet, "/kugou", "", nil)
+	if status != 200 || !strings.Contains(string(env.Data), `"edition":"standard"`) {
+		t.Fatalf("standard root status=%d env=%+v", status, env)
+	}
+	status, env = doJSON(t, mux, http.MethodPost, "/kugou/api/credentials", `{"cookie":"`+cookie+`"}`, admin)
+	if status != 200 || env.Code != 200 {
+		t.Fatalf("standard save status=%d env=%+v", status, env)
+	}
+	if !strings.Contains(serviceFor(Standard).creds.Cookie(), "song_kugou_edition=standard") {
+		t.Fatal("standard cookie missing edition marker")
+	}
+	if serviceFor(Concept).creds.Cookie() != "" {
+		t.Fatal("standard login leaked into concept credential")
+	}
+	// Cross-edition parameters are rejected without hitting upstream.
+	if status, _ := doJSON(t, mux, http.MethodGet, "/kg/api/qr/create?edition=standard", "", admin); status != 400 {
+		t.Fatalf("concept qr create standard edition status=%d", status)
+	}
+	if status, _ := doJSON(t, mux, http.MethodGet, "/kugou/api/qr/create?edition=concept", "", admin); status != 400 {
+		t.Fatalf("standard qr create concept edition status=%d", status)
+	}
+
+	// Concept module keeps its own credential and auto check-in state.
+	status, env = doJSON(t, mux, http.MethodPost, "/kg/api/credentials", `{"cookie":"userid=2333; token=tok3; mid=m3; dfid=d3"}`, admin)
+	if status != 200 || env.Code != 200 {
+		t.Fatalf("concept save status=%d env=%+v", status, env)
+	}
+	concept := serviceFor(Concept)
+	concept.resetCheckInState()
+	day := shanghaiDay()
+	userHash := md5HexText("2333")
+	st := concept.checkInStatusSnapshot()
+	if !st.LoggedIn || !st.Auto || st.Confirmed || st.UserID != "2333" {
+		t.Fatalf("initial checkin status = %+v", st)
+	}
+	concept.markCheckInConfirmed(day, userHash)
+	st = concept.checkInStatusSnapshot()
+	if !st.Confirmed || !st.Already {
+		t.Fatalf("confirmed checkin status = %+v", st)
+	}
+	res, err := concept.claimConceptBenefit(context.Background())
+	if err != nil || !res.Confirmed || !res.Already {
+		t.Fatalf("persisted confirmed day should short-circuit: res=%+v err=%v", res, err)
+	}
+	if backoff := autoCheckInBackoff(1); backoff != 5*time.Minute {
+		t.Fatalf("backoff(1) = %v", backoff)
+	}
+	if backoff := autoCheckInBackoff(9); backoff != 60*time.Minute {
+		t.Fatalf("backoff(9) = %v", backoff)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "checkin_state.json")); err != nil {
+		t.Fatalf("checkin state not persisted: %v", err)
 	}
 }
 

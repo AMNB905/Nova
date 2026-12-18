@@ -1078,7 +1078,7 @@ func (s *service) kugouVipInfo(ctx context.Context, cookie string) map[string]an
 			"kg-rf":      "B9EDA08A64250DEFFBCADDEE00F8F25F",
 		}
 		if root, err := s.kugouPublicRaw(ctx, rawURL, headers); err == nil && root != nil {
-			if known, _ := kugouVipState(root, editionFromCookie(cookie)); known {
+			if known, _ := kugouVipState(root, s.edition); known {
 				return root
 			}
 		}
@@ -1704,14 +1704,15 @@ func classifyKugouDailyCheckInResponse(httpOK bool, root map[string]any) bool {
 // claimConceptBenefit mirrors claimKugouConceptBenefitIfDue for the stored Concept cookie.
 func (s *service) claimConceptBenefit(ctx context.Context) (CheckInResult, error) {
 	cookie := s.creds.Cookie()
-	edition := editionFromCookie(cookie)
+	edition := s.edition
 	auth, err := kugouAuth(cookie)
 	if err != nil {
 		return CheckInResult{}, errors.New("请先登录酷狗概念版")
 	}
 	day := time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
 	result := CheckInResult{Day: day}
-	marker := md5HexText(auth.UserID) + ":" + day
+	userHash := md5HexText(auth.UserID)
+	marker := userHash + ":" + day
 
 	select {
 	case s.checkInMu <- struct{}{}:
@@ -1719,7 +1720,8 @@ func (s *service) claimConceptBenefit(ctx context.Context) (CheckInResult, error
 	case <-ctx.Done():
 		return result, errors.New("酷狗每日福利领取排队超时，请稍后重试")
 	}
-	if s.checkInDone[marker] {
+	if s.checkInDone[marker] || s.checkInConfirmedOnDisk(day, userHash) {
+		s.checkInDone[marker] = true
 		result.Confirmed = true
 		result.Already = true
 		result.Message = "今日酷狗概念版听歌福利已领取"
@@ -1772,6 +1774,7 @@ func (s *service) claimConceptBenefit(ctx context.Context) (CheckInResult, error
 	if confirmed {
 		delete(s.checkInRetry, marker)
 		s.checkInDone[marker] = true
+		s.markCheckInConfirmed(day, userHash)
 		result.Confirmed = true
 		result.Message = "今日酷狗概念版听歌福利领取成功"
 		return result, nil
@@ -2239,7 +2242,7 @@ func (s *service) refreshSession(ctx context.Context) Session {
 		return sess
 	}
 	root := s.kugouVipInfo(ctx, cookie)
-	known, isVip := kugouVipState(root, editionFromCookie(cookie))
+	known, isVip := kugouVipState(root, s.edition)
 	if isVip {
 		sess.VIPType = 1
 	} else {
@@ -2251,7 +2254,7 @@ func (s *service) refreshSession(ctx context.Context) Session {
 
 // inspectSession mirrors inspectSession(KUGOU).
 func (s *service) inspectSession(cookie string) Session {
-	edition := editionFromCookie(cookie)
+	edition := s.edition
 	mapValues := cookieMap(cookie)
 	auth, err := kugouIdentity(mapValues, true)
 	if err != nil {

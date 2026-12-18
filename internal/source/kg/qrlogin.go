@@ -231,6 +231,7 @@ func (s *service) checkKugouQR(ctx context.Context, ticketID string) (*QRLoginSt
 			return nil, fmt.Errorf("酷狗登录信息保存失败：%s", err.Error())
 		}
 		s.resetCheckInState()
+		s.notifyCheckIn()
 		s.qr.remove(ticketID)
 		sess := s.sessionInfo()
 		return &QRLoginStatus{Status: "success", Session: &sess}, nil
@@ -312,7 +313,7 @@ func (s *service) registerKugouDevice(ctx context.Context, cookies map[string]st
 // sessionInfo derives the current account/session view.
 func (s *service) sessionInfo() Session {
 	cookie := s.creds.Cookie()
-	edition := editionFromCookie(cookie)
+	edition := s.edition
 	values := cookieMap(cookie)
 	auth, err := kugouIdentity(values, true)
 	if err != nil {

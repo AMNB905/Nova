@@ -27,6 +27,34 @@ func kgAdminTestServer(t *testing.T) *srv {
 	return &srv{d: d}
 }
 
+func TestKugouStandardCookieSeparate(t *testing.T) {
+	s := kgAdminTestServer(t)
+	rec := credentialRequest(t, s, http.MethodPost, "cookie_save", `{"key":"kg_std","cookie":"userid=5566; token=std-token"}`, true)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"code":0`) {
+		t.Fatalf("kg_std cookie_save status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if kg.AdminCredentialSnapshot("standard").Cookie == "" {
+		t.Fatal("standard cookie not stored")
+	}
+	if kg.AdminCredentialSnapshot("concept").Cookie != "" {
+		t.Fatal("standard cookie leaked into concept slot")
+	}
+	getReq := httptest.NewRequest(http.MethodGet, "/System/api.php?action=cookie_get&key=kg_std", nil)
+	getReq.Header.Set("X-Token", s.sessionToken())
+	getRec := httptest.NewRecorder()
+	s.apiHandler(getRec, getReq)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "song_kugou_edition=standard") {
+		t.Fatalf("kg_std cookie_get body=%s", getRec.Body.String())
+	}
+	rec = credentialRequest(t, s, http.MethodPost, "cookie_reset", `{"key":"kg_std"}`, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("kg_std reset status=%d", rec.Code)
+	}
+	if kg.AdminCredentialSnapshot("standard").Cookie != "" {
+		t.Fatal("standard cookie still present after reset")
+	}
+}
+
 func TestKugouCookieAndQRActions(t *testing.T) {
 	s := kgAdminTestServer(t)
 	for _, action := range []string{"kg_qr_create", "kg_qr_check"} {
@@ -62,7 +90,7 @@ func TestKugouCookieAndQRActions(t *testing.T) {
 	}
 	var payload map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &payload)
-	if kg.AdminCredentialSnapshot().Cookie != "" {
+	if kg.AdminCredentialSnapshot("concept").Cookie != "" {
 		t.Fatal("kg cookie still present after reset")
 	}
 }

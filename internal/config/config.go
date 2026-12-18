@@ -143,11 +143,13 @@ type BodianConfig struct {
 	UpstreamBase    string `json:"upstreamBase"`
 }
 
-// KugouConfig 是酷狗概念版（/kg）模块的本地凭证配置。
-// CookieFile 保存已登录账号的 cookie（song_kugou_edition 决定 concept/standard）。
+// KugouConfig 是酷狗模块（/kg 概念版、/kugou 酷狗音乐）的本地凭证配置。
+// CookieFile 保存酷狗概念版登录 cookie；StandardCookieFile 保存酷狗音乐
+// 登录 cookie，留空时与概念版 cookie 同目录下的 cookie_standard.txt。
 type KugouConfig struct {
-	CookieFile     string `json:"cookieFile"`
-	AdminTokenFile string `json:"adminTokenFile"`
+	CookieFile         string `json:"cookieFile"`
+	StandardCookieFile string `json:"standardCookieFile"`
+	AdminTokenFile     string `json:"adminTokenFile"`
 }
 
 // RevConfig 指向 C:\逆向 下两台 Go 逆向服务。
@@ -310,6 +312,7 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 	env(&cfg.Bodian.AdminTokenFile, "BD_ADMIN_TOKEN_FILE")
 
 	env(&cfg.Kugou.CookieFile, "KG_COOKIE_FILE")
+	env(&cfg.Kugou.StandardCookieFile, "KG_STANDARD_COOKIE_FILE")
 	env(&cfg.Kugou.AdminTokenFile, "KG_ADMIN_TOKEN_FILE")
 
 	if p := os.Getenv("AM_URL_PREFIXES"); p != "" {

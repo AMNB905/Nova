@@ -16,17 +16,33 @@ type AdminSnapshot struct {
 	UpdatedAt time.Time
 }
 
-func adminService() (*service, error) {
-	s := defaultService
-	if s == nil || s.creds == nil {
-		return nil, errors.New("酷狗模块尚未初始化")
+func adminEdition(editionRaw string) (Edition, error) {
+	switch strings.ToLower(strings.TrimSpace(editionRaw)) {
+	case "", "concept":
+		return Concept, nil
+	case "standard":
+		return Standard, nil
+	default:
+		return Edition{}, errors.New("edition 仅支持 concept 或 standard")
 	}
-	return s, nil
 }
 
-// AdminCredentialSnapshot returns the current cookie and file metadata.
-func AdminCredentialSnapshot() AdminSnapshot {
-	s, err := adminService()
+func adminServiceFor(editionRaw string) (*service, Edition, error) {
+	edition, err := adminEdition(editionRaw)
+	if err != nil {
+		return nil, Edition{}, err
+	}
+	s := serviceFor(edition)
+	if s == nil || s.creds == nil {
+		return nil, Edition{}, errors.New("酷狗模块尚未初始化")
+	}
+	return s, edition, nil
+}
+
+// AdminCredentialSnapshot returns the current cookie and file metadata for the
+// requested edition ("concept" by default, or "standard").
+func AdminCredentialSnapshot(editionRaw string) AdminSnapshot {
+	s, _, err := adminServiceFor(editionRaw)
 	if err != nil {
 		return AdminSnapshot{}
 	}
@@ -35,10 +51,13 @@ func AdminCredentialSnapshot() AdminSnapshot {
 	return snap
 }
 
-// AdminCredentialPath returns the active cookie file path.
-func AdminCredentialPath() string {
-	s, err := adminService()
+// AdminCredentialPath returns the active cookie file path for the edition.
+func AdminCredentialPath(editionRaw string) string {
+	s, _, err := adminServiceFor(editionRaw)
 	if err != nil {
+		if edition, e := adminEdition(editionRaw); e == nil && edition.StoredValue == Standard.StoredValue {
+			return defaultStandardCookieFile
+		}
 		return defaultCookieFile
 	}
 	return s.creds.path
@@ -54,29 +73,15 @@ func (s *service) resetCheckInState() {
 	<-s.checkInMu
 }
 
-// AdminSave stores a cookie for the given edition (concept by default; an
-// empty edition keeps the edition already recorded in the cookie/proxy value).
+// AdminSave stores a cookie for the given edition (concept by default).
 func AdminSave(raw, editionRaw string) (Session, string, error) {
-	s, err := adminService()
+	s, edition, err := adminServiceFor(editionRaw)
 	if err != nil {
 		return Session{}, "", err
 	}
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return Session{}, "", errors.New("cookie 不能为空")
-	}
-	edition := editionFromCookie(raw)
-	if strings.TrimSpace(editionRaw) != "" {
-		switch strings.ToLower(strings.TrimSpace(editionRaw)) {
-		case "concept":
-			edition = Concept
-		case "standard":
-			edition = Standard
-		default:
-			return Session{}, "", errors.New("edition 仅支持 concept 或 standard")
-		}
-	} else if strings.TrimSpace(raw) == "" || editionFromCookie(raw).StoredValue == "" {
-		edition = Concept
 	}
 	candidate := setEditionCookie(raw, edition)
 	if _, err := kugouAuth(candidate); err != nil {
@@ -86,12 +91,13 @@ func AdminSave(raw, editionRaw string) (Session, string, error) {
 		return Session{}, "", err
 	}
 	s.resetCheckInState()
+	s.notifyCheckIn()
 	return s.inspectSession(candidate), edition.StoredValue, nil
 }
 
-// AdminClear removes the stored cookie.
-func AdminClear() error {
-	s, err := adminService()
+// AdminClear removes the stored cookie for the given edition.
+func AdminClear(editionRaw string) error {
+	s, _, err := adminServiceFor(editionRaw)
 	if err != nil {
 		return err
 	}
@@ -100,18 +106,9 @@ func AdminClear() error {
 
 // QRCreate starts a Kugou QR login for the admin panel.
 func QRCreate(ctx context.Context, editionRaw string) (*QRLoginTicket, string, error) {
-	s, err := adminService()
+	s, edition, err := adminServiceFor(editionRaw)
 	if err != nil {
 		return nil, "", err
-	}
-	edition := Concept
-	switch strings.ToLower(strings.TrimSpace(editionRaw)) {
-	case "", "concept":
-		edition = Concept
-	case "standard":
-		edition = Standard
-	default:
-		return nil, "", errors.New("edition 仅支持 concept 或 standard")
 	}
 	ticket, err := s.createKugouQR(ctx, edition)
 	if err != nil {
@@ -125,8 +122,8 @@ func QRCreate(ctx context.Context, editionRaw string) (*QRLoginTicket, string, e
 }
 
 // QRCheck polls a pending Kugou QR login and persists the credential on success.
-func QRCheck(ctx context.Context, ticketID string) (*QRLoginStatus, error) {
-	s, err := adminService()
+func QRCheck(ctx context.Context, editionRaw, ticketID string) (*QRLoginStatus, error) {
+	s, _, err := adminServiceFor(editionRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +137,7 @@ func QRCheck(ctx context.Context, ticketID string) (*QRLoginStatus, error) {
 	}
 	if res.Status == "success" {
 		s.resetCheckInState()
+		s.notifyCheckIn()
 	}
 	return res, nil
 }

@@ -23,7 +23,7 @@ type commentIdentity struct {
 func (s *service) commentIdentity() commentIdentity {
 	cookie := s.creds.Cookie()
 	values := cookieMap(cookie)
-	edition := editionFromCookie(cookie)
+	edition := s.edition
 	userID := strings.TrimSpace(values["userid"])
 	token := strings.TrimSpace(values["token"])
 	return commentIdentity{

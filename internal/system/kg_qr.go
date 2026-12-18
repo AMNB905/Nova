@@ -47,7 +47,8 @@ func (s *srv) actionKGQRCheck(w http.ResponseWriter, r *http.Request) {
 		writeCode(w, http.StatusBadRequest, 400, "缺少 ticket 参数")
 		return
 	}
-	res, err := kg.QRCheck(r.Context(), ticket)
+	edition := strings.TrimSpace(r.URL.Query().Get("edition"))
+	res, err := kg.QRCheck(r.Context(), edition, ticket)
 	if err != nil {
 		if errors.Is(err, kg.ErrQRNotFound) {
 			writeJSON(w, http.StatusOK, map[string]any{"code": 0, "status": "expired", "message": err.Error()})
