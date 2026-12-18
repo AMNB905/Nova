@@ -19,6 +19,7 @@
 package kg
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -205,7 +206,7 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	if p == "/api/health" || p == "/healthz" {
-		s.handleHealth(w)
+		s.handleHealth(w, r)
 		return
 	}
 	if p == "/api/credentials" {
@@ -223,8 +224,21 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 	s.handleAPI(w, r, p)
 }
 
-func (s *service) handleHealth(w http.ResponseWriter) {
+func (s *service) handleHealth(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessionInfo()
+	if sess.LoggedIn && !sess.VIPKnown {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		root := s.kugouVipInfo(ctx, s.creds.Cookie())
+		cancel()
+		if known, isVIP := kugouVipState(root, s.edition); known {
+			sess.VIPKnown = true
+			if isVIP {
+				sess.VIPType = 1
+			} else {
+				sess.VIPType = 0
+			}
+		}
+	}
 	httpx.OK200(w, struct {
 		OK        bool   `json:"ok"`
 		LoggedIn  bool   `json:"loggedIn"`
