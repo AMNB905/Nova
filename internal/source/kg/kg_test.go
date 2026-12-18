@@ -668,14 +668,49 @@ func TestHTTPValidationErrors(t *testing.T) {
 		{http.MethodGet, "/kg/api/playlists", "", 502}, // no cookie -> 请先登录
 		{http.MethodPost, "/kg/api/album/collect", `{}`, 400},
 		{http.MethodPost, "/kg/api/artist/follow", `{}`, 400},
-		{http.MethodGet, "/kg/api/qr/check", "", 400},
-		{http.MethodGet, "/kg/api/qr/create?edition=bogus", "", 400},
 	}
 	for _, tc := range cases {
 		status, env := doJSON(t, mux, tc.method, tc.target, tc.body, nil)
 		if status != tc.want {
 			t.Errorf("%s %s: status=%d want %d (env=%+v)", tc.method, tc.target, status, tc.want, env)
 		}
+	}
+}
+
+func TestQRAdminEndpointsAndImage(t *testing.T) {
+	s, mux := newTestService(t)
+	admin := map[string]string{"X-KG-Token": "secret-token"}
+	// QR endpoints require the admin token because they modify the global credential.
+	for _, target := range []string{"/kg/api/qr/create", "/kg/api/qr/check?ticket=x", "/kg/api/qr/image?ticket=x"} {
+		if status, _ := doJSON(t, mux, http.MethodGet, target, "", nil); status != 403 {
+			t.Fatalf("%s without token: status=%d want 403", target, status)
+		}
+	}
+	if status, _ := doJSON(t, mux, http.MethodGet, "/kg/api/qr/check", "", admin); status != 400 {
+		t.Fatalf("qr/check missing ticket: status=%d want 400", status)
+	}
+	if status, _ := doJSON(t, mux, http.MethodGet, "/kg/api/qr/create?edition=bogus", "", admin); status != 400 {
+		t.Fatalf("qr/create bogus edition: status=%d want 400", status)
+	}
+	if status, _ := doJSON(t, mux, http.MethodGet, "/kg/api/qr/image", "", admin); status != 400 {
+		t.Fatalf("qr/image missing ticket: status=%d want 400", status)
+	}
+	if status, _ := doJSON(t, mux, http.MethodGet, "/kg/api/qr/image?ticket=unknown", "", admin); status != 404 {
+		t.Fatalf("qr/image unknown ticket: status=%d want 404", status)
+	}
+	// A pending ticket with content renders a PNG image.
+	s.qr.put("t1", &qrPending{Edition: Concept, Key: "k1", Content: "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=k1", ExpiresAt: time.Now().Add(time.Minute)})
+	req := httptest.NewRequest(http.MethodGet, "/kg/api/qr/image?ticket=t1", nil)
+	req.Header.Set("X-KG-Token", "secret-token")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	body := rec.Body.Bytes()
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || len(body) < 8 || string(body[:8]) != "\x89PNG\r\n\x1a\n" {
+		t.Fatalf("qr image status=%d type=%q bytes=%d", rec.Code, rec.Header().Get("Content-Type"), len(body))
+	}
+	dataURL, err := s.QRDataURL("t1")
+	if err != nil || !strings.HasPrefix(dataURL, "data:image/png;base64,") {
+		t.Fatalf("QRDataURL err=%v prefix=%q", err, dataURL[:min(len(dataURL), 32)])
 	}
 }
 

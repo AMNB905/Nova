@@ -218,6 +218,13 @@ func normalizeFor(name, raw string) (string, []string, error) {
 		if !hasAny("sessionid", "sessionid_ss", "sessionid_v2", "sessionid_ss_v2") {
 			missing = append(missing, "sessionid")
 		}
+	case KG:
+		if !hasAny("userid", "user_id") {
+			missing = append(missing, "userid")
+		}
+		if !hasAny("token") {
+			missing = append(missing, "token")
+		}
 	}
 	if len(missing) > 0 {
 		return "", missing, fmt.Errorf("%w: missing required fields", ErrInvalid)

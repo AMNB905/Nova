@@ -32,6 +32,10 @@ const (
 	defaultAdminFile  = "data/kugou/admin_token.txt"
 )
 
+// defaultService is the process-wide instance created by Register. It lets the
+// admin backend reuse QR login and credential management directly.
+var defaultService *service
+
 var rootEndpoints = []string{
 	"/api/health", "/api/session", "/api/credentials",
 	"/api/search", "/api/search/album",
@@ -44,7 +48,7 @@ var rootEndpoints = []string{
 	"/api/like", "/api/daily", "/api/checkin",
 	"/api/albums/collected", "/api/album/collect",
 	"/api/artists/followed", "/api/artist/follow",
-	"/api/qr/create", "/api/qr/check",
+	"/api/qr/create", "/api/qr/check", "/api/qr/image",
 }
 
 type service struct {
@@ -64,6 +68,7 @@ type service struct {
 // Register mounts the Kugou Concept routes under /kg on mux.
 func Register(mux *http.ServeMux, d *deps.Deps) {
 	s := newService(d)
+	defaultService = s
 	mux.HandleFunc("/kg", s.handle)
 	mux.HandleFunc("/kg/", s.handle)
 }
@@ -141,6 +146,10 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 	}
 	if p == "/api/logout" {
 		s.handleLogout(w, r)
+		return
+	}
+	if p == "/api/qr/image" {
+		s.handleQRImage(w, r)
 		return
 	}
 	s.handleAPI(w, r, p)

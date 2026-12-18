@@ -7,7 +7,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"ammusic/internal/httpx"
 )
@@ -98,10 +97,7 @@ func (s *service) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		kgFail(w, 500, err)
 		return
 	}
-	s.checkInMu <- struct{}{}
-	s.checkInDone = map[string]bool{}
-	s.checkInRetry = map[string]time.Time{}
-	<-s.checkInMu
+	s.resetCheckInState()
 	sess := s.inspectSession(cookie)
 	httpx.OK200(w, struct {
 		Updated bool    `json:"updated"`
@@ -846,6 +842,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 			httpx.Fail(w, 405, "GET or POST only")
 			return
 		}
+		if !s.requireAdmin(w, r) {
+			return
+		}
 		editionParam := firstNonEmpty(q.Get("edition"), q.Get("mode"))
 		edition := Concept
 		if editionParam != "" {
@@ -872,6 +871,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 			httpx.Fail(w, 405, "GET only")
 			return
 		}
+		if !s.requireAdmin(w, r) {
+			return
+		}
 		ticket := strings.TrimSpace(firstNonEmpty(q.Get("ticket"), q.Get("id"), q.Get("key")))
 		if ticket == "" {
 			httpx.Fail(w, 400, "缺少 ticket 参数")
@@ -886,6 +888,32 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	httpx.Fail(w, 404, "unknown kugou endpoint: "+p)
+}
+
+// handleQRImage serves the QR code as a PNG. It requires the KG admin token
+// because the ticket is part of the global login flow.
+func (s *service) handleQRImage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		httpx.Fail(w, 405, "GET only")
+		return
+	}
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	ticket := strings.TrimSpace(firstNonEmpty(r.URL.Query().Get("ticket"), r.URL.Query().Get("id")))
+	if ticket == "" {
+		httpx.Fail(w, 400, "缺少 ticket 参数")
+		return
+	}
+	raw, err := s.QRPNG(ticket)
+	if err != nil {
+		kgFail(w, 404, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (s *service) handlePostComment(w http.ResponseWriter, r *http.Request) {

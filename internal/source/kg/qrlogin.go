@@ -23,6 +23,7 @@ const (
 type qrPending struct {
 	Edition   Edition
 	Key       string
+	Content   string
 	Cookies   map[string]string
 	ExpiresAt time.Time
 }
@@ -166,7 +167,7 @@ func (s *service) createKugouQR(ctx context.Context, edition Edition) (*QRLoginT
 	content := "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=" + kugouURIEncode(key)
 	id := randomUUIDv4()
 	expires := time.Now().Add(kugouQRTTL)
-	s.qr.put(id, &qrPending{Edition: edition, Key: key, Cookies: device, ExpiresAt: expires})
+	s.qr.put(id, &qrPending{Edition: edition, Key: key, Content: content, Cookies: device, ExpiresAt: expires})
 	return &QRLoginTicket{
 		Ticket:    id,
 		Content:   content,
@@ -229,6 +230,7 @@ func (s *service) checkKugouQR(ctx context.Context, ticketID string) (*QRLoginSt
 		if err := s.creds.Save(cookie); err != nil {
 			return nil, fmt.Errorf("酷狗登录信息保存失败：%s", err.Error())
 		}
+		s.resetCheckInState()
 		s.qr.remove(ticketID)
 		sess := s.sessionInfo()
 		return &QRLoginStatus{Status: "success", Session: &sess}, nil

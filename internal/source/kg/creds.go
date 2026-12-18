@@ -88,3 +88,17 @@ func (c *credStore) Clear() error {
 	}
 	return err
 }
+
+// FileInfo reports the persisted cookie file metadata.
+func (c *credStore) FileInfo() (bool, int64, time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c == nil || c.path == "" {
+		return false, 0, time.Time{}
+	}
+	fi, err := os.Stat(c.path)
+	if err != nil || fi.IsDir() {
+		return false, 0, time.Time{}
+	}
+	return true, fi.Size(), fi.ModTime()
+}
