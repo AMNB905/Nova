@@ -27,6 +27,7 @@ import (
 	"ammusic/internal/rooms"
 	"ammusic/internal/security"
 	"ammusic/internal/source/bd"
+	"ammusic/internal/source/kg"
 	"ammusic/internal/source/qq"
 	"ammusic/internal/source/qs"
 	"ammusic/internal/source/rev"
@@ -111,6 +112,7 @@ func (a *App) routes(ctx context.Context) {
 		{"wy", wy.Register},
 		{"qs", qs.Register},
 		{"bd", bd.Register},
+		{"kg", kg.Register},
 		{"sy", sy.Register},
 		{"xk", xk.Register},
 		{"sv", sv.Register},

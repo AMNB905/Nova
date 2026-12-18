@@ -47,6 +47,7 @@ type Config struct {
 
 	Qishui QishuiConfig `json:"qishui"`
 	Bodian BodianConfig `json:"bodian"`
+	Kugou  KugouConfig  `json:"kugou"`
 
 	// Rev 是逆向服务（netease-api / qqmusic-api）的地址。
 	Rev RevConfig `json:"rev"`
@@ -142,6 +143,13 @@ type BodianConfig struct {
 	UpstreamBase    string `json:"upstreamBase"`
 }
 
+// KugouConfig 是酷狗概念版（/kg）模块的本地凭证配置。
+// CookieFile 保存已登录账号的 cookie（song_kugou_edition 决定 concept/standard）。
+type KugouConfig struct {
+	CookieFile     string `json:"cookieFile"`
+	AdminTokenFile string `json:"adminTokenFile"`
+}
+
 // RevConfig 指向 C:\逆向 下两台 Go 逆向服务。
 // 留空即视为未启用（转发接口回 503），也可用 REV_NETEASE_BASE /
 // REV_QQMUSIC_BASE 环境变量临时覆盖，方便换机器部署。
@@ -224,6 +232,10 @@ func Default() *Config {
 			AdminTokenFile:  "data/bodian/admin_token.txt",
 			UpstreamBase:    "https://bd-api.kuwo.cn/api/",
 		},
+		Kugou: KugouConfig{
+			CookieFile:     "data/kugou/cookie.txt",
+			AdminTokenFile: "data/kugou/admin_token.txt",
+		},
 		Accounts: AccountsConfig{
 			AnnouncementRefreshMinutes: 10,
 			CloudLibrary:               true,
@@ -296,6 +308,9 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 
 	env(&cfg.Bodian.CredentialsFile, "BD_CREDENTIALS_FILE")
 	env(&cfg.Bodian.AdminTokenFile, "BD_ADMIN_TOKEN_FILE")
+
+	env(&cfg.Kugou.CookieFile, "KG_COOKIE_FILE")
+	env(&cfg.Kugou.AdminTokenFile, "KG_ADMIN_TOKEN_FILE")
 
 	if p := os.Getenv("AM_URL_PREFIXES"); p != "" {
 		cfg.URLPrefixes = splitCSV(p)
