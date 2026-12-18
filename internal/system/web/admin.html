@@ -488,7 +488,10 @@
         $("cKgQrImg").src = "";
         $("cKgQrBox").classList.add("hidden");
         api("cookie_list", { method: "GET" }).then(function (list) { show("cookiesRaw", list); });
-        api("cookie_get", { method: "GET", query: "key=kg" }).then(function (g) { $("cValue").value = g.cookie || ""; });
+        var key = kgQrEdition === "standard" ? "kg_std" : "kg";
+        api("cookie_get", { method: "GET", query: "key=" + encodeURIComponent(key) }).then(function (g) {
+          if ($("cKey").value === key) { $("cValue").value = g.cookie || ""; }
+        });
       } else if (r.status === "expired" || r.status === "failed") {
         stopKgQr(); kgQrTicket = "";
         setKgQrStatus(r.message || (r.status === "expired" ? "二维码已过期，请重新生成" : "登录失败，请重新生成"));
@@ -523,9 +526,10 @@
     $("cBodianFields").classList.toggle("hidden", !isBodian);
     $("cCookieFields").classList.toggle("hidden", isBodian);
     $("cKgFields").classList.toggle("hidden", !isKugou);
-    if (!isKugou) { stopKgQr(); kgQrTicket = ""; $("cKgQrBox").classList.add("hidden"); }
+    stopKgQr(); kgQrTicket = ""; $("cKgQrBox").classList.add("hidden"); $("cKgQrImg").src = "";
+    setKgQrStatus("");
     $("cValueLabel").textContent = key === "qs" ? "汽水 Cookie/session（按后端格式）" : (isKugou ? "酷狗 Cookie（userid=...; token=...）" : "Cookie（k=v; k2=v2）");
-    if (isKugou) { $("cKgHint").textContent = key === "kg_std" ? "扫码登录酷狗音乐账号" : "扫码登录酷狗概念版账号（每日自动签到）"; }
+    if (isKugou) { $("cKgHint").textContent = key === "kg_std" ? "用酷狗音乐 App 扫码登录（请勿与概念版混用 Cookie）" : "用酷狗概念版 App 扫码登录（每日自动签到，请勿与酷狗音乐混用 Cookie）"; }
   }
   $("cKey").onchange = updateCookieFields;
   updateCookieFields();
