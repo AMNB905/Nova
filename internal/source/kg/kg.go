@@ -59,6 +59,7 @@ var rootEndpoints = []string{
 	"/api/artists/followed", "/api/artist/follow",
 	"/api/qr/create", "/api/qr/check", "/api/qr/image",
 	"/api/recognize", "/api/recognize/v1", "/api/recognize/v2", "/api/recognize/second",
+	"/api/rank/list", "/api/rank/info", "/api/rank/song", "/api/rank/songs", "/api/rank/vols",
 	"/api/history/list", "/api/history/version",
 	"/api/music/ext", "/api/music/ext_info", "/api/link/recognize",
 }
