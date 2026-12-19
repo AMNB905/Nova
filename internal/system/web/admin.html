@@ -168,6 +168,14 @@
         <label><span>波点 Token</span><input type="password" id="cBDToken" autocomplete="new-password"></label>
         <label><span>Device ID</span><input type="text" id="cBDDevice" autocomplete="off"></label>
       </div>
+      <div id="cBDQrFields" class="row hidden">
+        <button id="cBDQrStart">生成波点登录二维码</button>
+        <span class="muted" id="cBDHint">使用波点音乐 App 扫码登录（每日自动签到）</span>
+      </div>
+      <div id="cBDQrBox" class="row hidden">
+        <img id="cBDQrImg" alt="波点登录二维码" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;">
+        <p class="muted" id="cBDQrStatus"></p>
+      </div>
       <div class="row"><button id="cSave">保存并生效</button><button class="ghost" id="cReload">刷新状态</button></div>
       <p class="muted">Cookie/Token 仅在管理员明确读取时显示；本地检查不发起上游请求。清除覆盖后回退到环境/配置或部署文件。</p>
       <pre id="cookiesRaw"></pre>
@@ -519,15 +527,65 @@
       setKgQrStatus("二维码生成失败，请检查网络");
     });
   };
+  var bdQrTicket = "", bdQrTimer = 0;
+  function stopBdQr() {
+    if (bdQrTimer) { clearInterval(bdQrTimer); bdQrTimer = 0; }
+  }
+  function setBdQrStatus(text) { $("cBDQrStatus").textContent = text || ""; }
+  function pollBdQr() {
+    if (!bdQrTicket) { return; }
+    var ticket = bdQrTicket;
+    api("bd_qr_check", { method: "GET", query: "ticket=" + encodeURIComponent(ticket) }).then(function (r) {
+      if (ticket !== bdQrTicket) { return; }
+      if (r.code !== 0) {
+        stopBdQr(); bdQrTicket = ""; setBdQrStatus(r.message || "登录状态查询失败"); return;
+      }
+      if (r.status === "waiting") { setBdQrStatus("等待扫码…"); }
+      else if (r.status === "success") {
+        stopBdQr(); bdQrTicket = "";
+        var sess = r.session || {};
+        setBdQrStatus("登录成功" + (sess.nickname ? "：" + sess.nickname : (sess.userId ? "：用户 " + sess.userId : "")));
+        $("cBDQrImg").src = "";
+        $("cBDQrBox").classList.add("hidden");
+        api("cookie_list", { method: "GET" }).then(function (list) { show("cookiesRaw", list); });
+      } else if (r.status === "expired" || r.status === "failed") {
+        stopBdQr(); bdQrTicket = "";
+        setBdQrStatus(r.message || (r.status === "expired" ? "二维码已过期，请重新生成" : "登录失败，请重新生成"));
+      }
+    }).catch(function () { setBdQrStatus("网络异常，稍后重试"); });
+  }
+  $("cBDQrStart").onclick = function () {
+    stopBdQr();
+    bdQrTicket = "";
+    $("cBDQrBox").classList.add("hidden");
+    $("cBDQrImg").src = "";
+    setBdQrStatus("正在生成二维码…");
+    $("cBDQrStart").disabled = true;
+    api("bd_qr_create", { method: "GET" }).then(function (r) {
+      $("cBDQrStart").disabled = false;
+      if (r.code !== 0) { show("cookiesRaw", r); setBdQrStatus(r.message || "二维码生成失败"); return; }
+      bdQrTicket = r.ticket;
+      $("cBDQrImg").src = r.image || "";
+      $("cBDQrBox").classList.remove("hidden");
+      setBdQrStatus("请用波点音乐 App 扫码登录");
+      bdQrTimer = setInterval(pollBdQr, 2000);
+    }).catch(function () {
+      $("cBDQrStart").disabled = false;
+      setBdQrStatus("二维码生成失败，请检查网络");
+    });
+  };
   function updateCookieFields() {
     var key = $("cKey").value;
     var isBodian = key === "bd";
     var isKugou = key === "kg" || key === "kg_std";
     $("cBodianFields").classList.toggle("hidden", !isBodian);
+    $("cBDQrFields").classList.toggle("hidden", !isBodian);
     $("cCookieFields").classList.toggle("hidden", isBodian);
     $("cKgFields").classList.toggle("hidden", !isKugou);
     stopKgQr(); kgQrTicket = ""; $("cKgQrBox").classList.add("hidden"); $("cKgQrImg").src = "";
     setKgQrStatus("");
+    stopBdQr(); bdQrTicket = ""; $("cBDQrBox").classList.add("hidden"); $("cBDQrImg").src = "";
+    setBdQrStatus("");
     $("cValueLabel").textContent = key === "qs" ? "汽水 Cookie/session（按后端格式）" : (isKugou ? "酷狗 Cookie（userid=...; token=...）" : "Cookie（k=v; k2=v2）");
     if (isKugou) { $("cKgHint").textContent = key === "kg_std" ? "用酷狗音乐 App 扫码登录（请勿与概念版混用 Cookie）" : "用酷狗概念版 App 扫码登录（每日自动签到，请勿与酷狗音乐混用 Cookie）"; }
   }

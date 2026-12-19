@@ -16,6 +16,10 @@ type Lyrics struct {
 	LRCX  string     `json:"lrcx"`
 	LRC   string     `json:"lrc"`
 	Lines []LrcxLine `json:"lines"`
+
+	OriginalLrc      string `json:"originalLrc,omitempty"`
+	WordTimedLyrics  string `json:"wordTimedLyrics,omitempty"`
+	WordTimingFormat string `json:"wordTimingFormat,omitempty"`
 }
 
 // lyrics returns the raw LRCX text, the tag-stripped LRC and the parsed word
@@ -51,7 +55,18 @@ func (p *parser) lyrics(ctx context.Context, musicID float64, songName, artist s
 		return nil, nil
 	}
 	lrcx := decodeBase64Lenient(content)
-	return &Lyrics{LRCX: lrcx, LRC: lrcxToLrc(lrcx), Lines: parseLrcx(lrcx)}, nil
+	lrc := lrcxToLrc(lrcx)
+	out := &Lyrics{
+		LRCX:        lrcx,
+		LRC:         lrc,
+		Lines:       parseLrcx(lrcx),
+		OriginalLrc: lrc,
+	}
+	if krc := convertLrcxToKrc(lrcx); krc != "" {
+		out.WordTimedLyrics = krc
+		out.WordTimingFormat = "KRC"
+	}
+	return out, nil
 }
 
 // decodeBase64Lenient mirrors Buffer.from(s, "base64"), which ignores

@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"ammusic/internal/cache"
@@ -22,6 +24,23 @@ import (
 
 var startedAt = time.Now()
 
+var (
+	defaultServiceMu sync.RWMutex
+	defaultSvc       *service
+)
+
+func setDefaultService(s *service) {
+	defaultServiceMu.Lock()
+	defaultSvc = s
+	defaultServiceMu.Unlock()
+}
+
+func defaultService() *service {
+	defaultServiceMu.RLock()
+	defer defaultServiceMu.RUnlock()
+	return defaultSvc
+}
+
 const (
 	defaultCredFile  = "data/bodian/credentials.json"
 	defaultAdminFile = "data/bodian/admin_token.txt"
@@ -32,22 +51,49 @@ const (
 )
 
 var rootEndpoints = []string{
-	"/api/health", "/api/search", "/api/artist", "/api/album",
+	"/api/health", "/api/credentials", "/api/session",
+	"/api/qr/create", "/api/qr/check", "/api/qr/image",
+	"/api/checkin", "/api/checkin/status",
+	"/api/search", "/api/search/songs",
+	"/api/artist", "/api/artist/search", "/api/artist/detail", "/api/artist/songs", "/api/artist/albums", "/api/artist/follow", "/api/artists/followed",
+	"/api/album", "/api/album/search", "/api/album/detail", "/api/album/songs", "/api/album/collect", "/api/albums/collected",
+	"/api/playlist/search", "/api/playlist/public", "/api/playlists", "/api/playlist/songs",
+	"/api/playlist/create", "/api/playlist/edit", "/api/playlist/delete", "/api/playlist/add", "/api/playlist/remove",
+	"/api/like", "/api/like/state", "/api/daily", "/api/collect/state",
+	"/api/comments", "/api/comments/like",
+	"/api/stream", "/api/song/info",
 	"/api/info", "/api/link", "/api/lossless", "/api/lyrics", "/api/parse",
 }
 
 type service struct {
 	up        *upstream.Client
+	largeUp   *upstream.Client
 	kv        cache.KV
 	base      string
 	creds     *credStore
 	ad        *adCache
 	adminFile string
+
+	fallbackDeviceID string
+	qr               *qrStore
+
+	commentsMu    sync.Mutex
+	commentsCache map[string]bdCommentsCacheEntry
+
+	profilePath string
+	profileMu   sync.RWMutex
+	profile     *accountProfile
+
+	checkInStatePath string
+	checkInStateMu   sync.Mutex
+	checkInMu        sync.Mutex
+	checkInWake      chan struct{}
 }
 
 // Register mounts the Bodian routes under /bd on mux.
 func Register(mux *http.ServeMux, d *deps.Deps) {
 	s := newService(d)
+	setDefaultService(s)
 	mux.HandleFunc("/bd", s.handle)
 	mux.HandleFunc("/bd/", s.handle)
 }
@@ -64,6 +110,14 @@ func newService(d *deps.Deps) *service {
 	if up == nil {
 		up = upstream.New(cfg.Upstream)
 	}
+	// 波点热评接口会忽略分页参数并一次性返回整首歌曲的全部评论（热门歌曲
+	// 可达 3 万条 / 20MB 以上），因此单独准备一个放宽响应体上限的客户端。
+	largeCfg := cfg.Upstream
+	largeCfg.MaxResponseBytes = 64 << 20
+	if largeCfg.RequestTimeout < 60*time.Second {
+		largeCfg.RequestTimeout = 60 * time.Second
+	}
+	largeUp := upstream.New(largeCfg)
 
 	credFile := strings.TrimSpace(cfg.Bodian.CredentialsFile)
 	if credFile == "" {
@@ -81,13 +135,20 @@ func newService(d *deps.Deps) *service {
 		base += "/"
 	}
 
+	credDir := filepath.Dir(credFile)
 	return &service{
-		up:        up,
-		kv:        d.KV,
-		base:      base,
-		creds:     newCredStore(credFile),
-		ad:        newAdCache(),
-		adminFile: adminFile,
+		up:               up,
+		largeUp:          largeUp,
+		kv:               d.KV,
+		base:             base,
+		creds:            newCredStore(credFile),
+		ad:               newAdCache(),
+		adminFile:        adminFile,
+		fallbackDeviceID: randomHex(16),
+		qr:               newQRStore(),
+		profilePath:      filepath.Join(credDir, "profile.json"),
+		checkInStatePath: filepath.Join(credDir, "checkin_state.json"),
+		checkInWake:      make(chan struct{}, 1),
 	}
 }
 
@@ -124,13 +185,19 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 			Service   string   `json:"service"`
 			Version   int      `json:"version"`
 			Endpoints []string `json:"endpoints"`
-		}{"am-bodian", 1, rootEndpoints})
+		}{"am-bodian", 2, rootEndpoints})
+		return
+	}
+	if s.routePublic(w, r, p) {
 		return
 	}
 
 	creds := s.creds.Creds()
 	if creds == nil {
 		httpx.Fail(w, 503, msgCredMissing)
+		return
+	}
+	if s.routeModule(w, r, p, creds) {
 		return
 	}
 	bp := newParser(s, creds)
@@ -324,6 +391,13 @@ func (s *service) handleCredentials(w http.ResponseWriter, r *http.Request) {
 		failErr(w, err)
 		return
 	}
+	s.profileMu.Lock()
+	if s.profile != nil && s.profile.UID != cred.UID {
+		s.profile = nil
+	}
+	s.profileMu.Unlock()
+	s.notifyCheckIn()
+	s.clearCommentsCache()
 	httpx.OK200(w, struct {
 		Updated bool   `json:"updated"`
 		UID     string `json:"uid"`

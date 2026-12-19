@@ -67,7 +67,7 @@ func codeIs(raw any, want float64) bool {
 	return false
 }
 
-type Quality struct {
+type InfoQuality struct {
 	Level   any `json:"level"`
 	Format  any `json:"format"`
 	Bitrate any `json:"bitrate"`
@@ -75,24 +75,24 @@ type Quality struct {
 }
 
 type MusicInfo struct {
-	ID          any       `json:"id,omitempty"`
-	Name        any       `json:"name,omitempty"`
-	Artist      any       `json:"artist,omitempty"`
-	Album       any       `json:"album,omitempty"`
-	Cover       any       `json:"cover,omitempty"`
-	CoverSmall  any       `json:"coverSmall,omitempty"`
-	DurationSec any       `json:"durationSec,omitempty"`
-	ReleaseDate any       `json:"releaseDate,omitempty"`
-	ArtistID    any       `json:"artistId,omitempty"`
-	AlbumID     any       `json:"albumId,omitempty"`
-	CheckRight  any       `json:"checkRight"`
-	Qualities   []Quality `json:"qualities"`
+	ID          any           `json:"id,omitempty"`
+	Name        any           `json:"name,omitempty"`
+	Artist      any           `json:"artist,omitempty"`
+	Album       any           `json:"album,omitempty"`
+	Cover       any           `json:"cover,omitempty"`
+	CoverSmall  any           `json:"coverSmall,omitempty"`
+	DurationSec any           `json:"durationSec,omitempty"`
+	ReleaseDate any           `json:"releaseDate,omitempty"`
+	ArtistID    any           `json:"artistId,omitempty"`
+	AlbumID     any           `json:"albumId,omitempty"`
+	CheckRight  any           `json:"checkRight"`
+	Qualities   []InfoQuality `json:"qualities"`
 
 	nameText   string
 	artistText string
 }
 
-// musicInfo is /api/info: song metadata, cover, quality list and play rights.
+// musicInfo is /api/info: LegacySong metadata, cover, InfoQuality list and play rights.
 func (p *parser) musicInfo(ctx context.Context, musicID float64) (*MusicInfo, error) {
 	j, err := p.bdGet(ctx, "service/music/info", [][2]string{{"musicId", jsNum(musicID)}})
 	if err != nil {
@@ -102,7 +102,7 @@ func (p *parser) musicInfo(ctx context.Context, musicID float64) (*MusicInfo, er
 		return nil, fmt.Errorf("music/info code=%s %s", jsText(j["code"]), jsText(j["msg"]))
 	}
 	d := asObj(j["data"])
-	info := &MusicInfo{Qualities: []Quality{}}
+	info := &MusicInfo{Qualities: []InfoQuality{}}
 	info.ID = d["id"]
 	info.Name = d["name"]
 	info.Artist = d["artist"]
@@ -127,9 +127,9 @@ func (p *parser) musicInfo(ctx context.Context, musicID float64) (*MusicInfo, er
 	}
 
 	audios := asArr(d["audios"])
-	qs := make([]Quality, 0, len(audios))
+	qs := make([]InfoQuality, 0, len(audios))
 	for _, a := range audios {
-		q := Quality{}
+		q := InfoQuality{}
 		if am := asObj(a); am != nil {
 			q.Level = am["level"]
 			q.Format = am["format"]
@@ -153,7 +153,7 @@ func (p *parser) musicInfo(ctx context.Context, musicID float64) (*MusicInfo, er
 	return info, nil
 }
 
-type Song struct {
+type LegacySong struct {
 	ID          any     `json:"id"`
 	Name        any     `json:"name"`
 	Artist      any     `json:"artist"`
@@ -166,8 +166,8 @@ type Song struct {
 	PayInfo     any     `json:"payInfo"`
 }
 
-func mapSong(s obj) Song {
-	out := Song{
+func mapSong(s obj) LegacySong {
+	out := LegacySong{
 		ID:          jsNumberAny(s["id"]),
 		Name:        firstTruthy(s["songName"], s["name"], ""),
 		Artist:      firstTruthy(s["artist"], ""),
@@ -188,7 +188,7 @@ func mapSong(s obj) Song {
 	return out
 }
 
-func (p *parser) searchSongs(ctx context.Context, keyword string, page, size float64) ([]Song, error) {
+func (p *parser) searchSongs(ctx context.Context, keyword string, page, size float64) ([]LegacySong, error) {
 	d, err := p.bdGet(ctx, "search/music/list", [][2]string{
 		{"pn", jsNum(math.Max(0, page-1))},
 		{"rn", jsNum(size)},
@@ -201,7 +201,7 @@ func (p *parser) searchSongs(ctx context.Context, keyword string, page, size flo
 		return nil, fmt.Errorf("search code=%s %s", jsText(d["code"]), jsText(d["msg"]))
 	}
 	list := asArr(asObj(d["data"])["resultList"])
-	out := make([]Song, 0, len(list))
+	out := make([]LegacySong, 0, len(list))
 	for _, item := range list {
 		if m := asObj(item); m != nil {
 			out = append(out, mapSong(m))
