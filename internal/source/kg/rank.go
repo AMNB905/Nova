@@ -59,10 +59,13 @@ func (e *rankAPIError) Error() string {
 	return fmt.Sprintf("酷狗排行榜暂时不可用（code=%d）", e.Code)
 }
 
-// rankBaseParams 组装排行榜公共参数；只有 userid/token 成对存在时才带上。
+// rankBaseParams 组装排行榜公共参数。
+//
+// 排行榜只使用匿名请求：实测带上酷狗登录态（尤其概念版 Cookie 的 userid/token）时
+// rank/song 会报 20018，而匿名请求对标准版/概念版都能正常拉全量榜单与曲目。
 func rankBaseParams(cookie string) map[string]string {
 	mid, dfid, uuid := recognizeDevice(cookie)
-	params := map[string]string{
+	return map[string]string{
 		"appid":      recognizeAppID,
 		"clienttime": strconv.FormatInt(time.Now().Unix(), 10),
 		"clientver":  recognizeClientVer,
@@ -70,15 +73,6 @@ func rankBaseParams(cookie string) map[string]string {
 		"mid":        mid,
 		"uuid":       uuid,
 	}
-	if auth, err := kugouAuth(cookie); err == nil {
-		uid := strings.TrimSpace(auth.UserID)
-		token := strings.TrimSpace(auth.Token)
-		if uid != "" && token != "" {
-			params["userid"] = uid
-			params["token"] = token
-		}
-	}
-	return params
 }
 
 func (s *service) rankHTTPClient() *http.Client {

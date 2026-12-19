@@ -195,8 +195,8 @@ func TestRankSongHandlerAuth(t *testing.T) {
 		t.Fatalf("upstream path = %q", gotPath)
 	}
 	verifyRankSignature(t, gotQuery)
-	if gotQuery.Get("userid") != "2175596510" || gotQuery.Get("token") != "test-token" {
-		t.Fatalf("account params missing: %v", gotQuery)
+	if gotQuery.Get("userid") != "" || gotQuery.Get("token") != "" {
+		t.Fatalf("rank requests must stay anonymous: %v", gotQuery)
 	}
 	if gotQuery.Get("rankid") != "8888" || gotQuery.Get("page") != "1" || gotQuery.Get("pagesize") != "50" {
 		t.Fatalf("unexpected query: %v", gotQuery)
@@ -251,7 +251,7 @@ func TestRankUpstreamErrorAndPartialAuth(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if gotQuery.Get("userid") != "" || gotQuery.Get("token") != "" {
-		t.Fatalf("partial identity must be omitted: %v", gotQuery)
+		t.Fatalf("cookie identity must never leak into rank requests: %v", gotQuery)
 	}
 	if rec.Code != http.StatusFailedDependency || !strings.Contains(rec.Body.String(), "酷狗排行榜暂时不可用") {
 		t.Fatalf("error mapping: %d %s", rec.Code, rec.Body.String())
