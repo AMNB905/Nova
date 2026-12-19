@@ -933,6 +933,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 		httpx.OK200(w, res)
 		return
 	}
+	if s.handleRecognizeRoute(w, r, p, cookie) {
+		return
+	}
 	httpx.Fail(w, 404, "unknown kugou endpoint: "+p)
 }
 

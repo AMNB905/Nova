@@ -58,6 +58,9 @@ var rootEndpoints = []string{
 	"/api/albums/collected", "/api/album/collect",
 	"/api/artists/followed", "/api/artist/follow",
 	"/api/qr/create", "/api/qr/check", "/api/qr/image",
+	"/api/recognize", "/api/recognize/v1", "/api/recognize/v2", "/api/recognize/second",
+	"/api/history/list", "/api/history/version",
+	"/api/music/ext", "/api/music/ext_info", "/api/link/recognize",
 }
 
 type service struct {
@@ -70,6 +73,10 @@ type service struct {
 	commentsMid string
 	edition     Edition
 	prefix      string
+
+	// recognizeClient / ffmpegPath back the Kugou fingerprint (听歌识曲) routes.
+	recognizeClient *http.Client
+	ffmpegPath      string
 
 	checkInMu        chan struct{}
 	checkInRetry     map[string]time.Time
@@ -113,6 +120,10 @@ func newServiceWith(d *deps.Deps, edition Edition, cookieFile, adminFile, prefix
 	if edition.StoredValue == Concept.StoredValue {
 		statePath = filepath.Join(filepath.Dir(cookieFile), "checkin_state.json")
 	}
+	ffmpegPath := ""
+	if cfg := d.Cfg; cfg != nil {
+		ffmpegPath = strings.TrimSpace(cfg.FFmpegPath)
+	}
 	return &service{
 		client: &http.Client{
 			Timeout: 15 * time.Second,
@@ -120,6 +131,8 @@ func newServiceWith(d *deps.Deps, edition Edition, cookieFile, adminFile, prefix
 				return http.ErrUseLastResponse
 			},
 		},
+		recognizeClient:  &http.Client{Timeout: recognizeDefaultTimeout},
+		ffmpegPath:       ffmpegPath,
 		kv:               d.KV,
 		creds:            newCredStore(cookieFile),
 		adminFile:        adminFile,
