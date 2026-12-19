@@ -154,6 +154,22 @@
         <button class="ghost" id="cVerify">本地检查</button>
         <button class="ghost" id="cReset">清除覆盖并回退配置</button>
       </div>
+      <div id="cQqFields" class="row hidden">
+        <button id="cQqQrStart">生成 QQ 登录二维码</button>
+        <span class="muted" id="cQqHint">使用手机 QQ 扫码登录（成功后自动保存到 QQ音乐）</span>
+      </div>
+      <div id="cQqQrBox" class="row hidden">
+        <img id="cQqQrImg" alt="QQ登录二维码" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;">
+        <p class="muted" id="cQqQrStatus"></p>
+      </div>
+      <div id="cWyFields" class="row hidden">
+        <button id="cWyQrStart">生成网易云登录二维码</button>
+        <span class="muted" id="cWyHint">使用网易云音乐 App 扫码登录（成功后自动保存到当前选择的凭据）</span>
+      </div>
+      <div id="cWyQrBox" class="row hidden">
+        <img id="cWyQrImg" alt="网易云登录二维码" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;">
+        <p class="muted" id="cWyQrStatus"></p>
+      </div>
       <div id="cKgFields" class="row hidden">
         <button id="cKgQrStart">生成登录二维码</button>
         <span class="muted" id="cKgHint">使用酷狗 App 扫码登录当前音源账号</span>
@@ -473,6 +489,113 @@
     }}).then(function (r) { show("releaseRaw", r); });
   };
 
+  function refreshCookieAfterQr(key) {
+    api("cookie_list", { method: "GET" }).then(function (list) { show("cookiesRaw", list); });
+    api("cookie_get", { method: "GET", query: "key=" + encodeURIComponent(key) }).then(function (g) {
+      if ($("cKey").value === key) { $("cValue").value = g.cookie || ""; }
+    });
+  }
+  var qqQrTicket = "", qqQrTimer = 0;
+  function stopQqQr() {
+    if (qqQrTimer) { clearInterval(qqQrTimer); qqQrTimer = 0; }
+  }
+  function setQqQrStatus(text) { $("cQqQrStatus").textContent = text || ""; }
+  function pollQqQr() {
+    if (!qqQrTicket) { return; }
+    var ticket = qqQrTicket;
+    api("qq_qr_check", { method: "GET", query: "ticket=" + encodeURIComponent(ticket) }).then(function (r) {
+      if (ticket !== qqQrTicket) { return; }
+      if (r.code !== 0) {
+        stopQqQr(); qqQrTicket = ""; setQqQrStatus(r.message || "登录状态查询失败"); return;
+      }
+      if (r.status === "waiting") { setQqQrStatus("等待扫码…"); }
+      else if (r.status === "scanned") { setQqQrStatus("已扫码，请在手机上确认登录"); }
+      else if (r.status === "success") {
+        stopQqQr(); qqQrTicket = "";
+        var sess = r.session || {};
+        setQqQrStatus((r.message || "登录成功") + (sess.uin ? "：QQ " + sess.uin : ""));
+        $("cQqQrImg").src = "";
+        $("cQqQrBox").classList.add("hidden");
+        refreshCookieAfterQr("qq");
+      } else if (r.status === "expired" || r.status === "failed") {
+        stopQqQr(); qqQrTicket = "";
+        setQqQrStatus(r.message || (r.status === "expired" ? "二维码已过期，请重新生成" : "登录失败，请重新生成"));
+      }
+    }).catch(function () { setQqQrStatus("网络异常，稍后重试"); });
+  }
+  $("cQqQrStart").onclick = function () {
+    stopQqQr();
+    qqQrTicket = "";
+    $("cQqQrBox").classList.add("hidden");
+    $("cQqQrImg").src = "";
+    setQqQrStatus("正在生成二维码…");
+    $("cQqQrStart").disabled = true;
+    api("qq_qr_create", { method: "GET" }).then(function (r) {
+      $("cQqQrStart").disabled = false;
+      if ($("cKey").value !== "qq") { return; }
+      if (r.code !== 0) { show("cookiesRaw", r); setQqQrStatus(r.message || "二维码生成失败"); return; }
+      qqQrTicket = r.ticket;
+      $("cQqQrImg").src = r.image || "";
+      $("cQqQrBox").classList.remove("hidden");
+      setQqQrStatus("请用手机 QQ 扫码登录");
+      qqQrTimer = setInterval(pollQqQr, 2000);
+    }).catch(function () {
+      $("cQqQrStart").disabled = false;
+      setQqQrStatus("二维码生成失败，请检查网络");
+    });
+  };
+  var wyQrTicket = "", wyQrTimer = 0, wyQrTarget = "wy";
+  function wyTargetFor(key) { return key === "wy_qr" ? "wy_qr" : "wy"; }
+  function stopWyQr() {
+    if (wyQrTimer) { clearInterval(wyQrTimer); wyQrTimer = 0; }
+  }
+  function setWyQrStatus(text) { $("cWyQrStatus").textContent = text || ""; }
+  function pollWyQr() {
+    if (!wyQrTicket) { return; }
+    var ticket = wyQrTicket, target = wyQrTarget;
+    api("wy_qr_check", { method: "GET", query: "ticket=" + encodeURIComponent(ticket) + "&target=" + encodeURIComponent(target) }).then(function (r) {
+      if (ticket !== wyQrTicket) { return; }
+      if (r.code !== 0) {
+        stopWyQr(); wyQrTicket = ""; setWyQrStatus(r.message || "登录状态查询失败"); return;
+      }
+      if (r.status === "waiting") { setWyQrStatus("等待扫码…"); }
+      else if (r.status === "scanned") { setWyQrStatus("已扫码，请在手机上确认登录"); }
+      else if (r.status === "success") {
+        stopWyQr(); wyQrTicket = "";
+        var sess = r.session || {};
+        setWyQrStatus((r.message || "登录成功") + (sess.nickname ? "：" + sess.nickname : (sess.uid ? "：UID " + sess.uid : "")));
+        $("cWyQrImg").src = "";
+        $("cWyQrBox").classList.add("hidden");
+        refreshCookieAfterQr(target);
+      } else if (r.status === "expired" || r.status === "failed") {
+        stopWyQr(); wyQrTicket = "";
+        setWyQrStatus(r.message || (r.status === "expired" ? "二维码已过期，请重新生成" : "登录失败，请重新生成"));
+      }
+    }).catch(function () { setWyQrStatus("网络异常，稍后重试"); });
+  }
+  $("cWyQrStart").onclick = function () {
+    stopWyQr();
+    wyQrTicket = "";
+    $("cWyQrBox").classList.add("hidden");
+    $("cWyQrImg").src = "";
+    setWyQrStatus("正在生成二维码…");
+    $("cWyQrStart").disabled = true;
+    var target = wyTargetFor($("cKey").value);
+    wyQrTarget = target;
+    api("wy_qr_create", { method: "GET" }).then(function (r) {
+      $("cWyQrStart").disabled = false;
+      if (wyTargetFor($("cKey").value) !== target) { return; }
+      if (r.code !== 0) { show("cookiesRaw", r); setWyQrStatus(r.message || "二维码生成失败"); return; }
+      wyQrTicket = r.ticket;
+      $("cWyQrImg").src = r.image || "";
+      $("cWyQrBox").classList.remove("hidden");
+      setWyQrStatus("请用网易云音乐 App 扫码登录");
+      wyQrTimer = setInterval(pollWyQr, 2000);
+    }).catch(function () {
+      $("cWyQrStart").disabled = false;
+      setWyQrStatus("二维码生成失败，请检查网络");
+    });
+  };
   var kgQrTicket = "", kgQrTimer = 0, kgQrEdition = "concept";
   function kgEditionFor(key) { return key === "kg_std" ? "standard" : "concept"; }
   function stopKgQr() {
@@ -578,16 +701,31 @@
     var key = $("cKey").value;
     var isBodian = key === "bd";
     var isKugou = key === "kg" || key === "kg_std";
+    var isQQ = key === "qq";
+    var isWy = key === "wy" || key === "wy_qr";
     $("cBodianFields").classList.toggle("hidden", !isBodian);
     $("cBDQrFields").classList.toggle("hidden", !isBodian);
     $("cCookieFields").classList.toggle("hidden", isBodian);
     $("cKgFields").classList.toggle("hidden", !isKugou);
+    $("cQqFields").classList.toggle("hidden", !isQQ);
+    $("cWyFields").classList.toggle("hidden", !isWy);
+    stopQqQr(); qqQrTicket = ""; $("cQqQrBox").classList.add("hidden"); $("cQqQrImg").src = "";
+    setQqQrStatus("");
+    stopWyQr(); wyQrTicket = ""; $("cWyQrBox").classList.add("hidden"); $("cWyQrImg").src = "";
+    setWyQrStatus("");
     stopKgQr(); kgQrTicket = ""; $("cKgQrBox").classList.add("hidden"); $("cKgQrImg").src = "";
     setKgQrStatus("");
     stopBdQr(); bdQrTicket = ""; $("cBDQrBox").classList.add("hidden"); $("cBDQrImg").src = "";
     setBdQrStatus("");
-    $("cValueLabel").textContent = key === "qs" ? "汽水 Cookie/session（按后端格式）" : (isKugou ? "酷狗 Cookie（userid=...; token=...）" : "Cookie（k=v; k2=v2）");
+    var label = "Cookie（k=v; k2=v2）";
+    if (key === "qs") { label = "汽水 Cookie/session（按后端格式）"; }
+    else if (isKugou) { label = "酷狗 Cookie（userid=...; token=...）"; }
+    else if (isQQ) { label = "QQ音乐 Cookie（uin=...; qqmusic_key=...）"; }
+    else if (isWy) { label = "网易云 Cookie（MUSIC_U=...）"; }
+    $("cValueLabel").textContent = label;
     if (isKugou) { $("cKgHint").textContent = key === "kg_std" ? "用酷狗音乐 App 扫码登录（请勿与概念版混用 Cookie）" : "用酷狗概念版 App 扫码登录（每日自动签到，请勿与酷狗音乐混用 Cookie）"; }
+    if (isQQ) { $("cQqHint").textContent = "使用手机 QQ 扫码登录（成功后自动保存到 QQ音乐）"; }
+    if (isWy) { $("cWyHint").textContent = key === "wy_qr" ? "使用网易云音乐 App 扫码登录（成功后自动保存到「网易云(扫码)」）" : "使用网易云音乐 App 扫码登录（成功后自动保存到「网易云」）"; }
   }
   $("cKey").onchange = updateCookieFields;
   updateCookieFields();

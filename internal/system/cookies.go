@@ -24,9 +24,9 @@ type cookieSource struct {
 
 func cookieSources() []cookieSource {
 	return []cookieSource{
-		{"qq", "QQ音乐", "全局服务 Cookie（音乐登录 key 与 uin/wxuin）", cookie.QQ, "cookie"},
-		{"wy", "网易云", "全局服务 Cookie（播放、搜索、音质、歌词及账号接口）", cookie.WY, "cookie"},
-		{"wy_qr", "网易云(扫码)", "全局扫码 Cookie（歌单接口优先使用；个人扫码不会自动覆盖）", cookie.WYQR, "cookie"},
+		{"qq", "QQ音乐", "全局服务 Cookie（音乐登录 key 与 uin/wxuin；支持扫码登录或手动粘贴）", cookie.QQ, "cookie"},
+		{"wy", "网易云", "全局服务 Cookie（播放、搜索、音质、歌词及账号接口；支持扫码登录或手动粘贴）", cookie.WY, "cookie"},
+		{"wy_qr", "网易云(扫码)", "全局扫码 Cookie（歌单接口优先使用；支持扫码登录或手动粘贴）", cookie.WYQR, "cookie"},
 		{"qs", "汽水音乐", "全局 sessionid Cookie；清除覆盖后使用部署 Cookie 文件", cookie.QS, "cookie"},
 		{"bd", "波点音乐", "结构化 uid/token/devId 凭据；清除覆盖后使用部署凭据文件", cookie.BD, "credentials"},
 		{"kg", "酷狗概念版", "全局酷狗概念版登录 Cookie；支持扫码登录或手动粘贴", cookie.KG, "cookie"},
