@@ -35,6 +35,8 @@ const (
 	maxAPIBody        = 1024
 	// maxUpload bounds an uploaded release executable before it is signed.
 	maxUpload = 128 << 20
+	// maxSiteUpload bounds an uploaded single-file website HTML.
+	maxSiteUpload = 8 << 20
 
 	tokenWindow   = 300 * time.Second
 	nonceLifespan = 600
@@ -308,7 +310,7 @@ func (h *apiHandler) verifyToken(w http.ResponseWriter, r *http.Request) (string
 	}
 
 	var bodyHash string
-	isUpload := r.Method == http.MethodPost && (r.URL.Path == "/v1/release" || r.URL.Path == "/v1/app-release")
+	isUpload := r.Method == http.MethodPost && (r.URL.Path == "/v1/release" || r.URL.Path == "/v1/app-release" || r.URL.Path == "/v1/site")
 	if isUpload {
 		bodyHash = r.Header.Get("X-Ops-Content-SHA256")
 		if !apiHex64.MatchString(bodyHash) {
@@ -374,6 +376,8 @@ func (h *apiHandler) route(w http.ResponseWriter, r *http.Request, actor string)
 		h.handleRelease(w, r)
 	case path == "/v1/app-release":
 		h.handleAppRelease(w, r)
+	case path == "/v1/site":
+		h.handleSiteUpload(w, r)
 	case path == "/v1/restart", path == "/v1/deploy", path == "/v1/rollback":
 		if !apiMethod(w, r, http.MethodPost) {
 			return
@@ -567,6 +571,65 @@ func (h *apiHandler) handleAppRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	apiJSON(w, http.StatusOK, map[string]any{
 		"version": version, "code": code, "asset": asset, "size": n, "sha256": digest, "status": "published",
+	})
+}
+
+// handleSiteUpload 接收单文件官网 HTML，并以原子方式写入 data/site/index.html。
+// 后端每次请求都会优先读取这个文件，因此上传后下一次刷新页面即可生效，不需要重新构建、部署或重启后端。
+func (h *apiHandler) handleSiteUpload(w http.ResponseWriter, r *http.Request) {
+	if !apiMethod(w, r, http.MethodPost) {
+		return
+	}
+	if h.dataDir == "" {
+		apiError(w, http.StatusServiceUnavailable, "site directory is not configured")
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "text/html" && mediaType != "text/plain" && mediaType != "application/octet-stream") {
+		apiError(w, http.StatusUnsupportedMediaType, "expected text/html body")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSiteUpload+1))
+	if err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			apiError(w, http.StatusRequestEntityTooLarge, "site upload exceeds 8 MB")
+		} else {
+			apiError(w, http.StatusBadRequest, "could not read site upload")
+		}
+		return
+	}
+	if len(body) == 0 {
+		apiError(w, http.StatusBadRequest, "empty site upload")
+		return
+	}
+	if len(body) > maxSiteUpload {
+		apiError(w, http.StatusRequestEntityTooLarge, "site upload exceeds 8 MB")
+		return
+	}
+	lower := bytes.ToLower(body)
+	if !bytes.Contains(lower, []byte("<!doctype html")) && !bytes.Contains(lower, []byte("<html")) {
+		apiError(w, http.StatusBadRequest, "upload does not look like an HTML document")
+		return
+	}
+	digest := sha256.Sum256(body)
+	hexDigest := hex.EncodeToString(digest[:])
+
+	h.uploadMu.Lock()
+	defer h.uploadMu.Unlock()
+
+	dir := filepath.Join(h.dataDir, "site")
+	sitePath := filepath.Join(dir, "index.html")
+	if old, err := os.ReadFile(sitePath); err == nil && len(old) > 0 && !bytes.Equal(old, body) {
+		// 保留上一版备份，方便出错时人工换回；备份文件不会被公开访问。
+		_ = writeFileAtomic(filepath.Join(dir, "index.prev.html"), bytes.NewReader(old), 0o644)
+	}
+	if err := writeFileAtomic(sitePath, bytes.NewReader(body), 0o644); err != nil {
+		apiError(w, http.StatusInternalServerError, "cannot store site page")
+		return
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"status": "published", "size": len(body), "sha256": hexDigest, "url": appBaseURL + "/",
 	})
 }
 

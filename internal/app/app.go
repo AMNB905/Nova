@@ -155,7 +155,7 @@ func (a *App) static() {
 	data := a.cfg.DataDir
 	a.mux.HandleFunc("/", a.serveRoot)
 	// 官网别名：/index.html 与 /site 始终返回官网；/health 始终返回服务信息 JSON。
-	a.mux.HandleFunc("/index.html", serveSiteIndex)
+	a.mux.HandleFunc("/index.html", a.serveSiteIndex)
 	a.mux.HandleFunc("/site", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusMovedPermanently)
 	})
@@ -164,7 +164,7 @@ func (a *App) static() {
 			a.notFound(w, r)
 			return
 		}
-		serveSiteIndex(w, r)
+		a.serveSiteIndex(w, r)
 	})
 	a.mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeServiceInfo(w)
