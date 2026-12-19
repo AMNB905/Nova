@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -45,27 +46,49 @@ func (s *srv) qrPersistFailed(w http.ResponseWriter, key, raw string, err error,
 	writeCode(w, http.StatusServiceUnavailable, 503, "扫码登录成功，但"+label+"凭据保存失败；请检查存储权限和容量")
 }
 
-// actionQQQRCreate starts a QQ QR login and returns the QR image data URL.
+func qqAdminLoginType(r *http.Request, ticket string) (string, bool) {
+	loginType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
+	if loginType == "" && ticket != "" {
+		if values, err := url.ParseQuery(ticket); err == nil && strings.EqualFold(strings.TrimSpace(values.Get("type")), "wx") {
+			loginType = "wx"
+		}
+	}
+	switch loginType {
+	case "", "qq":
+		return "qq", true
+	case "wx", "wechat":
+		return "wx", true
+	default:
+		return "", false
+	}
+}
+
+// actionQQQRCreate starts a QQ or WeChat QR login and returns the QR image.
 func (s *srv) actionQQQRCreate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		writeCode(w, http.StatusMethodNotAllowed, 405, "仅支持 GET 或 POST")
 		return
 	}
+	loginType, ok := qqAdminLoginType(r, "")
+	if !ok {
+		writeCode(w, http.StatusBadRequest, 400, "不支持的登录方式，仅支持 qq 或 wx")
+		return
+	}
 	if !s.qrSourceReady(w) {
 		return
 	}
-	ticket, err := qq.QRCreate(r.Context(), s.d)
+	ticket, err := qq.QRCreateType(r.Context(), s.d, loginType)
 	if err != nil {
 		writeCode(w, http.StatusBadGateway, 502, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"code": 0, "ticket": ticket.Key, "content": "",
+		"code": 0, "type": loginType, "ticket": ticket.Key, "content": "",
 		"expiresAt": ticket.ExpiresAt, "image": ticket.ImageURL,
 	})
 }
 
-// actionQQQRCheck polls a QQ QR login ticket and saves the cookie on success.
+// actionQQQRCheck polls a QQ or WeChat QR login ticket and saves the cookie on success.
 func (s *srv) actionQQQRCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeCode(w, http.StatusMethodNotAllowed, 405, "仅支持 GET")
@@ -76,10 +99,15 @@ func (s *srv) actionQQQRCheck(w http.ResponseWriter, r *http.Request) {
 		writeCode(w, http.StatusBadRequest, 400, "缺少 ticket 参数")
 		return
 	}
+	loginType, ok := qqAdminLoginType(r, ticket)
+	if !ok {
+		writeCode(w, http.StatusBadRequest, 400, "不支持的登录方式，仅支持 qq 或 wx")
+		return
+	}
 	if !s.qrSourceReady(w) {
 		return
 	}
-	res, err := qq.QRCheck(r.Context(), s.d, ticket)
+	res, err := qq.QRCheckType(r.Context(), s.d, ticket, loginType)
 	if err != nil {
 		writeCode(w, http.StatusBadGateway, 502, err.Error())
 		return

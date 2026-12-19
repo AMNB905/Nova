@@ -63,6 +63,12 @@ func TestQQAndWYQRActionsRequireAdminAndTicket(t *testing.T) {
 	if rec := qrAPIRequest(t, s, "wy_qr_check", "ticket=offline&target=bad", true); rec.Code != http.StatusBadRequest {
 		t.Fatalf("wy_qr_check bad target: status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	if rec := qrAPIRequest(t, s, "qq_qr_create", "type=bad", true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("qq_qr_create bad type: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := qrAPIRequest(t, s, "qq_qr_check", "type=bad&ticket=offline", true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("qq_qr_check bad type: status=%d body=%s", rec.Code, rec.Body.String())
+	}
 }
 
 type adminQQQRMock struct {
@@ -138,6 +144,85 @@ func TestAdminQQQRLoginSavesGlobalCookie(t *testing.T) {
 	got := s.d.Cookies.Get(ctx, cookie.QQ)
 	if !strings.Contains(got, "offline-qq-key") || !strings.Contains(got, "o123456") || got == oldCookie {
 		t.Fatalf("QQ cookie not replaced after QR success: %q", got)
+	}
+}
+
+type adminQQWXQRMock struct {
+	t         *testing.T
+	checkBody string
+}
+
+func (m *adminQQWXQRMock) RoundTrip(req *http.Request) (*http.Response, error) {
+	body := ""
+	switch req.URL.Hostname() + req.URL.Path {
+	case "open.weixin.qq.com/connect/qrconnect":
+		body = `window.QRLogin.uuid = "offline-wxuuid";`
+	case "lp.open.weixin.qq.com/connect/l/qrconnect":
+		body = m.checkBody
+	case "u.y.qq.com/cgi-bin/musicu.fcg":
+		body = `{"code":0,"req":{"code":0,"data":{"musicid":"777001","musickey":"offline-wx-key"}}}`
+	default:
+		m.t.Fatalf("unexpected QQ WeChat QR request: %s", req.URL)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+func TestAdminQQWXQRLoginSavesGlobalCookie(t *testing.T) {
+	mock := &adminQQWXQRMock{t: t, checkBody: `var wx_errcode=408;`}
+	s := newQRAdminTestServer(t, mock)
+	ctx := context.Background()
+	const oldCookie = "uin=42; qqmusic_key=offline-old"
+	if _, err := s.d.Cookies.SaveDetailed(ctx, cookie.QQ, oldCookie); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := qrAPIRequest(t, s, "qq_qr_create", "type=wx", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("qq_qr_create type=wx status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Code      int    `json:"code"`
+		Type      string `json:"type"`
+		Ticket    string `json:"ticket"`
+		ExpiresAt int64  `json:"expiresAt"`
+		Image     string `json:"image"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Code != 0 || created.Type != "wx" || created.ExpiresAt <= 0 ||
+		!strings.Contains(created.Ticket, "type=wx") || !strings.Contains(created.Ticket, "uuid=offline-wxuuid") ||
+		created.Image != "https://open.weixin.qq.com/connect/qrcode/offline-wxuuid" {
+		t.Fatalf("qq_qr_create type=wx payload=%+v", created)
+	}
+
+	// Type omitted: a wx ticket is auto-detected from its key.
+	rec = qrAPIRequest(t, s, "qq_qr_check", "ticket="+url.QueryEscape(created.Ticket), true)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"waiting"`) {
+		t.Fatalf("qq_qr_check wx auto-detect waiting status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := s.d.Cookies.Get(ctx, cookie.QQ); got != oldCookie {
+		t.Fatalf("waiting wx check changed QQ cookie: %q", got)
+	}
+
+	mock.checkBody = `var wx_errcode=404;`
+	q := "type=wx&ticket=" + url.QueryEscape(created.Ticket)
+	rec = qrAPIRequest(t, s, "qq_qr_check", q, true)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"scanned"`) || !strings.Contains(rec.Body.String(), "微信") {
+		t.Fatalf("qq_qr_check wx scanned status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	mock.checkBody = `var wx_errcode=405; var wx_code='offline-wxcode';`
+	rec = qrAPIRequest(t, s, "qq_qr_check", q, true)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"success"`) || !strings.Contains(rec.Body.String(), `"uin":"777001"`) {
+		t.Fatalf("qq_qr_check wx success status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "offline-wx-key") {
+		t.Fatal("qq_qr_check wx leaked raw cookie in admin response")
+	}
+	got := s.d.Cookies.Get(ctx, cookie.QQ)
+	if !strings.Contains(got, "offline-wx-key") || !strings.Contains(got, "777001") || got == oldCookie {
+		t.Fatalf("QQ cookie not replaced after WeChat QR success: %q", got)
 	}
 }
 
@@ -246,7 +331,7 @@ func TestAdminWYQRLoginSavesSelectedCookieSlot(t *testing.T) {
 
 func TestAdminPageIncludesQQAndWYQRControls(t *testing.T) {
 	for _, id := range []string{
-		`id="cQqQrStart"`, `id="cQqQrImg"`, `id="cWyQrStart"`, `id="cWyQrImg"`,
+		`id="cQqQrStart"`, `id="cQqWxQrStart"`, `id="cQqQrImg"`, `id="cWyQrStart"`, `id="cWyQrImg"`,
 		`"qq_qr_create"`, `"qq_qr_check"`, `"wy_qr_create"`, `"wy_qr_check"`,
 	} {
 		if !bytes.Contains(defaultAdminHTML, []byte(id)) {
