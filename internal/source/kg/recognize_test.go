@@ -65,6 +65,33 @@ func makeTestWAV(pcm []byte) []byte {
 	return buf.Bytes()
 }
 
+func TestParseRecognizeTolerantFields(t *testing.T) {
+	raw := []byte(`{"status":1,"error_code":0,"data":[{"songname":"A","album":{"albumid":"1","albumname":"X","img":"http://i"},"authors":{"author_id":"9","author_name":"B"},"hit":"7"}]}`)
+	var env fingerprintEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("unmarshal envelope: %v", err)
+	}
+	res, err := parseRecognizeEnvelope(&env)
+	if err != nil {
+		t.Fatalf("parseRecognizeEnvelope: %v", err)
+	}
+	if len(res.Songs) != 1 {
+		t.Fatalf("songs = %d, want 1", len(res.Songs))
+	}
+	s := res.Songs[0]
+	if len(s.Album) != 1 || s.Album[0].AlbumName != "X" || len(s.Authors) != 1 || s.Authors[0].AuthorName != "B" || int(s.Hit) != 7 {
+		t.Fatalf("unexpected song: %+v", s)
+	}
+	// Empty data / {} must yield zero songs without error.
+	for _, data := range []string{"", "{}", "[]"} {
+		e := &fingerprintEnvelope{Status: 1, Data: []byte(data)}
+		r, err := parseRecognizeEnvelope(e)
+		if err != nil || len(r.Songs) != 0 {
+			t.Fatalf("data %q -> %+v, %v", data, r, err)
+		}
+	}
+}
+
 func TestStripWAV(t *testing.T) {
 	pcm := make([]byte, 6400)
 	for i := range pcm {

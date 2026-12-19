@@ -50,34 +50,93 @@ var (
 // fields are numbers in some responses and strings in others, so they use
 // flexible JSON types.
 type recognizeSong struct {
-	SongName       string            `json:"songname"`
-	SingerName     string            `json:"singername"`
-	SongID         flexString        `json:"songid"`
-	MixSongID      flexString        `json:"mixsongid"`
-	ScID           flexString        `json:"scid"`
-	WideScID       flexString        `json:"wide_scid"`
-	AlbumID        flexString        `json:"album_id"`
-	Hash128        string            `json:"hash_128"`
-	Hash320        string            `json:"hash_320"`
-	HashFlac       string            `json:"hash_flac"`
-	HashHigh       string            `json:"hash_high"`
-	HashHit        string            `json:"hash_hit"`
-	SongNameSuffix string            `json:"songNameSuffix"`
-	Privilege      flexInt           `json:"privilege"`
-	IsPublish      flexInt           `json:"is_publish"`
-	Hit            flexInt           `json:"hit"`
-	FpHit          flexInt           `json:"FpHit"`
-	PeakHit        flexInt           `json:"PeakHit"`
-	Similary       string            `json:"similary"`
-	TimeLength128  flexInt           `json:"timelength_128"`
-	TimeLength320  flexInt           `json:"timelength_320"`
-	FileSize128    flexInt           `json:"filesize_128"`
-	FileSize320    flexInt           `json:"filesize_320"`
-	PublishDate    string            `json:"publish_date"`
-	Source         string            `json:"source"`
-	AuthorName     string            `json:"author_name"`
-	Album          []recognizeAlbum  `json:"album"`
-	Authors        []recognizeAuthor `json:"authors"`
+	SongName       string              `json:"songname"`
+	SingerName     string              `json:"singername"`
+	SongID         flexString          `json:"songid"`
+	MixSongID      flexString          `json:"mixsongid"`
+	ScID           flexString          `json:"scid"`
+	WideScID       flexString          `json:"wide_scid"`
+	AlbumID        flexString          `json:"album_id"`
+	Hash128        string              `json:"hash_128"`
+	Hash320        string              `json:"hash_320"`
+	HashFlac       string              `json:"hash_flac"`
+	HashHigh       string              `json:"hash_high"`
+	HashHit        string              `json:"hash_hit"`
+	SongNameSuffix string              `json:"songNameSuffix"`
+	Privilege      flexInt             `json:"privilege"`
+	IsPublish      flexInt             `json:"is_publish"`
+	Hit            flexInt             `json:"hit"`
+	FpHit          flexInt             `json:"FpHit"`
+	PeakHit        flexInt             `json:"PeakHit"`
+	Similary       string              `json:"similary"`
+	TimeLength128  flexInt             `json:"timelength_128"`
+	TimeLength320  flexInt             `json:"timelength_320"`
+	FileSize128    flexInt             `json:"filesize_128"`
+	FileSize320    flexInt             `json:"filesize_320"`
+	PublishDate    string              `json:"publish_date"`
+	Source         string              `json:"source"`
+	AuthorName     string              `json:"author_name"`
+	Album          recognizeAlbumList  `json:"album"`
+	Authors        recognizeAuthorList `json:"authors"`
+}
+
+// recognizeAlbumList accepts both a JSON array and a single JSON object
+// (upstream returns "album":{...} for some songs).
+type recognizeAlbumList []recognizeAlbum
+
+func (l *recognizeAlbumList) UnmarshalJSON(b []byte) error {
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
+		*l = nil
+		return nil
+	}
+	if s[0] == '[' {
+		var arr []recognizeAlbum
+		if err := json.Unmarshal(s, &arr); err != nil {
+			return nil
+		}
+		*l = arr
+		return nil
+	}
+	if s[0] == '{' {
+		var one recognizeAlbum
+		if err := json.Unmarshal(s, &one); err != nil {
+			return nil
+		}
+		*l = recognizeAlbumList{one}
+		return nil
+	}
+	*l = nil
+	return nil
+}
+
+// recognizeAuthorList accepts both a JSON array and a single JSON object.
+type recognizeAuthorList []recognizeAuthor
+
+func (l *recognizeAuthorList) UnmarshalJSON(b []byte) error {
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
+		*l = nil
+		return nil
+	}
+	if s[0] == '[' {
+		var arr []recognizeAuthor
+		if err := json.Unmarshal(s, &arr); err != nil {
+			return nil
+		}
+		*l = arr
+		return nil
+	}
+	if s[0] == '{' {
+		var one recognizeAuthor
+		if err := json.Unmarshal(s, &one); err != nil {
+			return nil
+		}
+		*l = recognizeAuthorList{one}
+		return nil
+	}
+	*l = nil
+	return nil
 }
 
 type recognizeAlbum struct {
