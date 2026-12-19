@@ -153,14 +153,21 @@ func (a *App) routes(ctx context.Context) {
 
 func (a *App) static() {
 	data := a.cfg.DataDir
-	a.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
+	a.mux.HandleFunc("/", a.serveRoot)
+	// 官网别名：/index.html 与 /site 始终返回官网；/health 始终返回服务信息 JSON。
+	a.mux.HandleFunc("/index.html", serveSiteIndex)
+	a.mux.HandleFunc("/site", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/", http.StatusMovedPermanently)
+	})
+	a.mux.HandleFunc("/site/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/site/" && r.URL.Path != "/site/index.html" {
 			a.notFound(w, r)
 			return
 		}
-		httpx.JSON(w, 200, map[string]any{
-			"code": 200, "service": "AMmusic-backend", "sources": []string{"qq", "wy", "qs", "bd"},
-		})
+		serveSiteIndex(w, r)
+	})
+	a.mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		writeServiceInfo(w)
 	})
 	a.mux.HandleFunc("/version.json", func(w http.ResponseWriter, r *http.Request) {
 		// 老客户端仍会读 /version.json；统一回主清单，避免历史文件里残留
