@@ -50,7 +50,7 @@ var rootEndpoints = []string{
 	"/api/search", "/api/search/album",
 	"/api/artist/search", "/api/artist", "/api/artist/songs", "/api/artist/albums",
 	"/api/album", "/api/album/songs",
-	"/api/playlist/search", "/api/playlist/public", "/api/playlist/songs",
+	"/api/playlist/search", "/api/playlist/public", "/api/playlist/import", "/api/playlist/songs",
 	"/api/link", "/api/lyrics",
 	"/api/comments", "/api/comments/replies",
 	"/api/playlists", "/api/playlist/create", "/api/playlist/delete", "/api/playlist/add", "/api/playlist/remove",

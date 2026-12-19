@@ -462,6 +462,24 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 		httpx.OK200(w, res)
 		return
 
+	case "/api/playlist/import":
+		if r.Method != http.MethodGet {
+			httpx.Fail(w, 405, "GET only")
+			return
+		}
+		id := strings.TrimSpace(firstNonEmpty(q.Get("id"), q.Get("url"), q.Get("link")))
+		if id == "" {
+			httpx.Fail(w, 400, "缺少 id 参数")
+			return
+		}
+		res, err := s.importKugouPlaylist(ctx, id)
+		if err != nil {
+			kgFail(w, 502, err)
+			return
+		}
+		httpx.OK200(w, res)
+		return
+
 	case "/api/link":
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
 			httpx.Fail(w, 405, "GET or POST only")
