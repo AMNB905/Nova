@@ -187,6 +187,11 @@ func (a *App) static() {
 	for _, dir := range []string{"guide", "Musiccard", "releases"} {
 		a.mux.Handle("/"+dir+"/", http.StripPrefix("/"+dir+"/", http.FileServer(http.Dir(filepath.Join(data, dir)))))
 	}
+	// 云端歌词 MV 静态资源（效果清单、独立效果脚本、画廊与 WebView 播放器）。
+	a.mux.HandleFunc("/mv/", a.serveMV)
+	a.mux.HandleFunc("/mv", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/mv/", http.StatusMovedPermanently)
+	})
 }
 
 // serveDownload 直出安装包：只认 data/dl 下的 .apk，路径里不许带分隔符，

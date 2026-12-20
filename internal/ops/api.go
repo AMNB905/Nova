@@ -310,7 +310,7 @@ func (h *apiHandler) verifyToken(w http.ResponseWriter, r *http.Request) (string
 	}
 
 	var bodyHash string
-	isUpload := r.Method == http.MethodPost && (r.URL.Path == "/v1/release" || r.URL.Path == "/v1/app-release" || r.URL.Path == "/v1/site")
+	isUpload := r.Method == http.MethodPost && (r.URL.Path == "/v1/release" || r.URL.Path == "/v1/app-release" || r.URL.Path == "/v1/site" || r.URL.Path == "/v1/mv-bundle")
 	if isUpload {
 		bodyHash = r.Header.Get("X-Ops-Content-SHA256")
 		if !apiHex64.MatchString(bodyHash) {
@@ -378,6 +378,8 @@ func (h *apiHandler) route(w http.ResponseWriter, r *http.Request, actor string)
 		h.handleAppRelease(w, r)
 	case path == "/v1/site":
 		h.handleSiteUpload(w, r)
+	case path == "/v1/mv-bundle":
+		h.handleMVBundle(w, r)
 	case path == "/v1/restart", path == "/v1/deploy", path == "/v1/rollback":
 		if !apiMethod(w, r, http.MethodPost) {
 			return
