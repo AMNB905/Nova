@@ -78,6 +78,12 @@ func TestServeMVStaticBundle(t *testing.T) {
 		if got := rec.Header().Get("Cache-Control"); got != tc.wantCache {
 			t.Errorf("GET %s cache-control = %q; want %q", tc.path, got, tc.wantCache)
 		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+			t.Errorf("GET %s access-control-allow-origin = %q; want *", tc.path, got)
+		}
+		if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "cross-origin" {
+			t.Errorf("GET %s cross-origin-resource-policy = %q; want cross-origin", tc.path, got)
+		}
 		if !strings.Contains(rec.Body.String(), tc.wantContain) {
 			t.Errorf("GET %s body missing %q: %q", tc.path, tc.wantContain, rec.Body.String())
 		}

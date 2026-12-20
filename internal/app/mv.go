@@ -61,6 +61,10 @@ func (a *App) serveMV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Nova App 的本地歌词 MV 壳页面从 appassets 域名读取云端清单与效果脚本，需要允许跨域
+	// GET；资源本身是公开静态内容，不含任何用户数据。
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 	w.Header().Set("Content-Type", mvContentType(clean))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", mvCacheControl(clean))
