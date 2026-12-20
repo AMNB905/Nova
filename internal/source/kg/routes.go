@@ -936,6 +936,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 	if s.handleRankRoute(w, r, p, cookie) {
 		return
 	}
+	if s.handleRecommendRoute(w, r, p, cookie) {
+		return
+	}
 	if s.handleRecognizeRoute(w, r, p, cookie) {
 		return
 	}
