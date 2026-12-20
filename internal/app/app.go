@@ -194,8 +194,14 @@ func (a *App) static() {
 	a.mux.HandleFunc("/mv", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/mv/", http.StatusMovedPermanently)
 	})
+	// 原版 Folia 歌词 MV Web 产物与 Nova 分包清单（资源按模式按需下载）。
+	a.mux.HandleFunc("/visualizer-web/", a.serveVisualizerWeb)
+	a.mux.HandleFunc("/visualizer-web", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/visualizer-web/", http.StatusPermanentRedirect)
+	})
 	// 工作进程侧的有签名 MV 资源发布入口；启动器尚未升级时也可直接向 8300 上传。
 	a.mux.HandleFunc(mvPublishPath, a.handleMVPublish)
+	a.mux.HandleFunc(visualizerWebPublishPath, a.handleVisualizerWebPublish)
 }
 
 // serveDownload 直出安装包：只认 data/dl 下的 .apk，路径里不许带分隔符，
@@ -320,7 +326,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	r.URL.RawPath = ""
 
 	r = security.WithState(r)
-	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) && path != "/Upload.php" && path != mvPublishPath {
+	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) && path != "/Upload.php" && path != mvPublishPath && path != visualizerWebPublishPath {
 		if r.ContentLength > maxCachedBody {
 			httpx.Fail(w, http.StatusRequestEntityTooLarge, "请求体过大")
 			return
