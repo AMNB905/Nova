@@ -52,11 +52,12 @@ type App struct {
 	mux *http.ServeMux
 	// accMux 只承载账户服务：accounts.xiaorou.top 以及 /Accounts/ 前缀的请求走它，
 	// 这样账户服务的根路径（/api.php、/avatars、/voice）不会和房间服务的同名路由打架。
-	accMux   *http.ServeMux
-	store    *cookie.Store
-	metrics  *monitor.Monitor
-	requests chan struct{}
-	uploads  chan struct{}
+	accMux    *http.ServeMux
+	store     *cookie.Store
+	metrics   *monitor.Monitor
+	requests  chan struct{}
+	uploads   chan struct{}
+	mvPublish *mvPublisher
 }
 
 func New(ctx context.Context, cfg *config.Config) (*App, error) {
@@ -96,6 +97,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	a := &App{
 		cfg: cfg, kv: kv, db: db, d: d, mux: http.NewServeMux(), store: store,
 		metrics: metrics, requests: make(chan struct{}, maxRequests), uploads: make(chan struct{}, maxUploads),
+		mvPublish: newMVPublish(),
 	}
 	a.routes(ctx)
 	return a, nil
@@ -192,6 +194,8 @@ func (a *App) static() {
 	a.mux.HandleFunc("/mv", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/mv/", http.StatusMovedPermanently)
 	})
+	// 工作进程侧的有签名 MV 资源发布入口；启动器尚未升级时也可直接向 8300 上传。
+	a.mux.HandleFunc(mvPublishPath, a.handleMVPublish)
 }
 
 // serveDownload 直出安装包：只认 data/dl 下的 .apk，路径里不许带分隔符，
@@ -316,7 +320,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	r.URL.RawPath = ""
 
 	r = security.WithState(r)
-	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) && path != "/Upload.php" {
+	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) && path != "/Upload.php" && path != mvPublishPath {
 		if r.ContentLength > maxCachedBody {
 			httpx.Fail(w, http.StatusRequestEntityTooLarge, "请求体过大")
 			return
