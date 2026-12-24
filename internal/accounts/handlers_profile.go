@@ -40,34 +40,30 @@ func fileExt(name string) string {
 	return ""
 }
 
+// videoExtFor 用文件头识别主页封面可用的横屏/视频容器（MP4 / MOV / WebM）。
+// 不信任客户端 MIME 与扩展名，避免把任意文件当视频存进公开目录。
+func videoExtFor(data []byte) string {
+	if len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		if string(data[8:12]) == "qt  " {
+			return "mov"
+		}
+		return "mp4"
+	}
+	if len(data) >= 4 && data[0] == 0x1a && data[1] == 0x45 && data[2] == 0xdf && data[3] == 0xa3 {
+		return "webm"
+	}
+	return ""
+}
+
 // uploadImage ports PHP $uploadImage: auth, size/MIME validation, atomic write
 // and URL assembly.
 func (h *handler) uploadImage(w http.ResponseWriter, r *http.Request, field, label, maxLabel string, maxBytes int64, prefix, saveErr string) (*userRow, string, bool) {
-	u := h.requireUser(w, r)
-	if u == nil {
-		return nil, "", false
-	}
-	if err := r.ParseMultipartForm(maxBytes + (1 << 20)); err != nil {
-		h.fail(w, r, http.StatusBadRequest, label)
-		return nil, "", false
-	}
-	file, header, err := r.FormFile(field)
-	if err != nil {
-		h.fail(w, r, http.StatusBadRequest, label)
-		return nil, "", false
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err != nil {
-		h.fail(w, r, http.StatusBadRequest, label)
-		return nil, "", false
-	}
-	if len(data) < 1 || int64(len(data)) > maxBytes {
-		h.fail(w, r, http.StatusBadRequest, maxLabel)
+	u, data, filename, ok := h.readUpload(w, r, field, label, maxLabel, maxBytes)
+	if !ok {
 		return nil, "", false
 	}
 	mime := http.DetectContentType(data)
-	ext := imageExtFor(mime, header.Filename)
+	ext := imageExtFor(mime, filename)
 	if ext == "" {
 		h.fail(w, r, http.StatusBadRequest, "仅支持 JPG、PNG 或 WebP 图片")
 		return nil, "", false
@@ -83,6 +79,34 @@ func (h *handler) uploadImage(w http.ResponseWriter, r *http.Request, field, lab
 	}
 	url := h.mediaBase(r) + h.accountBasePath(r) + "/avatars/" + name
 	return u, url, true
+}
+
+// readUpload 统一处理登录校验、multipart 解析、字段读取和大小上限。
+func (h *handler) readUpload(w http.ResponseWriter, r *http.Request, field, label, maxLabel string, maxBytes int64) (*userRow, []byte, string, bool) {
+	u := h.requireUser(w, r)
+	if u == nil {
+		return nil, nil, "", false
+	}
+	if err := r.ParseMultipartForm(maxBytes + (1 << 20)); err != nil {
+		h.fail(w, r, http.StatusBadRequest, label)
+		return nil, nil, "", false
+	}
+	file, header, err := r.FormFile(field)
+	if err != nil {
+		h.fail(w, r, http.StatusBadRequest, label)
+		return nil, nil, "", false
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		h.fail(w, r, http.StatusBadRequest, label)
+		return nil, nil, "", false
+	}
+	if len(data) < 1 || int64(len(data)) > maxBytes {
+		h.fail(w, r, http.StatusBadRequest, maxLabel)
+		return nil, nil, "", false
+	}
+	return u, data, header.Filename, true
 }
 
 // ---------------------------------------------------------------------------
@@ -107,22 +131,46 @@ func (h *handler) handleAvatar(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, r, map[string]any{"avatar": url, "user": data})
 }
 
+const (
+	maxBannerImageBytes = 4 << 20
+	maxBannerVideoBytes = 20 << 20
+)
+
 func (h *handler) handleBanner(w http.ResponseWriter, r *http.Request) {
-	u, url, ok := h.uploadImage(w, r, "banner", "请选择背景图片", "背景图大小需小于 4MB", 4*1024*1024, "banner", "背景图保存失败")
+	u, data, filename, ok := h.readUpload(w, r, "banner", "请选择背景图片或视频", "背景图片需小于 4MB，视频需小于 20MB", maxBannerVideoBytes)
 	if !ok {
 		return
 	}
+	ext := videoExtFor(data)
+	if ext == "" {
+		// 不是视频就按图片走：图片仍保持 4MB 上限，类型按文件头判。
+		if int64(len(data)) > maxBannerImageBytes {
+			h.fail(w, r, http.StatusBadRequest, "背景图大小需小于 4MB")
+			return
+		}
+		ext = imageExtFor(http.DetectContentType(data), filename)
+		if ext == "" {
+			h.fail(w, r, http.StatusBadRequest, "仅支持 JPG、PNG、WebP 图片或 MP4、WebM、MOV 视频")
+			return
+		}
+	}
+	name := u.uid + "-banner-" + randomHex(6) + "." + ext
+	if err := h.writeFileAtomic(h.avatarsDir(), name, data); err != nil {
+		h.fail(w, r, http.StatusInternalServerError, "背景图保存失败")
+		return
+	}
+	url := h.mediaBase(r) + h.accountBasePath(r) + "/avatars/" + name
 	if err := h.updateUserField(r.Context(), u.uid, "banner", url); err != nil {
 		h.failInternal(w, r, err)
 		return
 	}
 	u.banner = url
-	data, err := h.publicUser(r.Context(), u, nil)
+	payload, err := h.publicUser(r.Context(), u, nil)
 	if err != nil {
 		h.failInternal(w, r, err)
 		return
 	}
-	h.ok(w, r, map[string]any{"banner": url, "user": data})
+	h.ok(w, r, map[string]any{"banner": url, "user": payload})
 }
 
 func (h *handler) handleWallpaper(w http.ResponseWriter, r *http.Request) {
