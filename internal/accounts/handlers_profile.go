@@ -449,14 +449,15 @@ func (h *handler) handleProfile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	nickname := strings.TrimSpace(str(input, "nickname"))
-	avatar := strings.TrimSpace(str(input, "avatar"))
-	bio := strings.TrimSpace(str(input, "bio"))
-	theme := strings.TrimSpace(str(input, "profileTheme"))
+	// 按字段覆盖：没带上的字段保持库里原值（App 只提交改动的字段）。
+	nickname := strings.TrimSpace(valueOrString(input, "nickname", u.nickname))
+	avatar := strings.TrimSpace(valueOrString(input, "avatar", u.avatar))
+	bio := strings.TrimSpace(valueOrString(input, "bio", u.bio))
+	theme := strings.TrimSpace(valueOrString(input, "profileTheme", u.profileTheme))
 	if theme == "" {
 		theme = "aurora"
 	}
-	emoji := strings.TrimSpace(str(input, "statusEmoji"))
+	emoji := strings.TrimSpace(valueOrString(input, "statusEmoji", u.statusEmoji))
 	if emoji == "" {
 		emoji = "🎧"
 	}
@@ -464,8 +465,8 @@ func (h *handler) handleProfile(w http.ResponseWriter, r *http.Request) {
 	statusCover := strings.TrimSpace(valueOrString(input, "statusCover", u.statusCover))
 	statusSong := strings.TrimSpace(valueOrString(input, "statusSong", u.statusSong))
 	statusLyric := strings.TrimSpace(valueOrString(input, "statusLyric", u.statusLyric))
-	banner := strings.TrimSpace(str(input, "banner"))
-	wallpaper := strings.TrimSpace(str(input, "wallpaper"))
+	banner := strings.TrimSpace(valueOrString(input, "banner", u.banner))
+	wallpaper := strings.TrimSpace(valueOrString(input, "wallpaper", u.wallpaper))
 
 	switch theme {
 	case "aurora", "sunset", "ocean", "forest", "mono":
@@ -482,7 +483,7 @@ func (h *handler) handleProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if runeLen(bio) > 120 {
-		h.fail(w, r, http.StatusBadRequest, "个人简介不能超过 120 个字符")
+		h.fail(w, r, http.StatusBadRequest, "签名不能超过 120 个字符")
 		return
 	}
 	if runeLen(statusText) > 40 {
