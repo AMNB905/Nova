@@ -59,7 +59,7 @@ var rootEndpoints = []string{
 	"/api/album", "/api/album/search", "/api/album/detail", "/api/album/songs", "/api/album/collect", "/api/albums/collected",
 	"/api/playlist/search", "/api/playlist/public", "/api/playlists", "/api/playlist/songs",
 	"/api/playlist/create", "/api/playlist/edit", "/api/playlist/delete", "/api/playlist/add", "/api/playlist/remove",
-	"/api/like", "/api/like/state", "/api/daily", "/api/collect/state",
+	"/api/like", "/api/like/state", "/api/daily", "/api/feed", "/api/collect/state",
 	"/api/comments", "/api/comments/like",
 	"/api/stream", "/api/song/info",
 	"/api/info", "/api/link", "/api/lossless", "/api/lyrics", "/api/parse",
@@ -189,6 +189,11 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	if s.routePublic(w, r, p) {
+		return
+	}
+	// 刷歌推荐流走匿名访问（仅用 devId/qimei36 头），不要求已配置波点登录凭证。
+	if p == "/api/feed" {
+		s.handleFeed(w, r, s.creds.Creds())
 		return
 	}
 

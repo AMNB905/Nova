@@ -39,6 +39,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		"/qq/api/daily",
 		"/qq/api/newsong",
 		"/qq/api/recommend",
+		"/qq/api/feed",
 		"/qq/api/similar",
 		"/qq/api/relate",
 		"/qq/api/wiki",
@@ -129,6 +130,8 @@ func (s *server) dispatch(w http.ResponseWriter, r *http.Request, rel string) {
 		s.handleDaily(w, r, rel == "/api/newsong")
 	case "/api/recommend":
 		s.handleRecommend(w, r)
+	case "/api/feed":
+		s.handleFeed(w, r)
 	case "/api/similar":
 		s.handleSimilarQQ(w, r)
 	case "/api/relate":

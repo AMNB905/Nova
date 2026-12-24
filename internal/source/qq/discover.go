@@ -134,10 +134,20 @@ func (s *server) discoverCall(ctx context.Context, cookieStr, module, method str
 // ---------------------------------------------------------------------------
 
 type discoverFile struct {
-	Size128   int64 `json:"size_128mp3"`
-	Size320   int64 `json:"size_320mp3"`
-	SizeFLAC  int64 `json:"size_flac"`
-	SizeHires int64 `json:"size_hires"`
+	// MediaMid 是 legacy vkey filename 与文件 hash 用的真实文件 mid。
+	MediaMid  string `json:"media_mid"`
+	Size128   int64  `json:"size_128mp3"`
+	Size320   int64  `json:"size_320mp3"`
+	SizeFLAC  int64  `json:"size_flac"`
+	SizeHires int64  `json:"size_hires"`
+}
+
+// discoverPay 是推荐流曲目的付费标记：pay_play=0 或 time_free=1 才可免费播。
+type discoverPay struct {
+	PayMonth int `json:"pay_month"`
+	PayPlay  int `json:"pay_play"`
+	PayDown  int `json:"pay_down"`
+	TimeFree int `json:"time_free"`
 }
 
 type discoverAlbum struct {
@@ -158,6 +168,13 @@ type discoverTrack struct {
 	Album    discoverAlbum    `json:"album"`
 	Interval int              `json:"interval"`
 	File     discoverFile     `json:"file"`
+	Pay      *discoverPay     `json:"pay"`
+}
+
+// freePlay 启发式判断能否免费播（与逆向报告实测一致：pay_play=0 → 匿名 legacy
+// vkey 100% 拿到 purl；pay_play=1 → 恒 104003）。pay 缺失按 false 处理。
+func (t discoverTrack) freePlay() bool {
+	return t.Pay != nil && (t.Pay.PayPlay == 0 || t.Pay.TimeFree == 1)
 }
 
 // toSong 把上游 track 转成 App 已经吃惯的 Song（与 /qq/api/search 同一口径）。

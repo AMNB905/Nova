@@ -54,7 +54,7 @@ var rootEndpoints = []string{
 	"/api/link", "/api/lyrics",
 	"/api/comments", "/api/comments/replies",
 	"/api/playlists", "/api/playlist/create", "/api/playlist/delete", "/api/playlist/add", "/api/playlist/remove",
-	"/api/like", "/api/daily", "/api/checkin", "/api/checkin/status",
+	"/api/like", "/api/daily", "/api/feed", "/api/checkin", "/api/checkin/status",
 	"/api/albums/collected", "/api/album/collect",
 	"/api/artists/followed", "/api/artist/follow",
 	"/api/qr/create", "/api/qr/check", "/api/qr/image",

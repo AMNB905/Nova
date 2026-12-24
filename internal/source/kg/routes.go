@@ -784,6 +784,19 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 		httpx.OK200(w, map[string]any{"songs": songs})
 		return
 
+	case "/api/feed":
+		if r.Method != http.MethodGet {
+			httpx.Fail(w, 405, "GET only")
+			return
+		}
+		payload, err := s.handleFeed(ctx, cookie, r)
+		if err != nil {
+			kgFail(w, 502, err)
+			return
+		}
+		httpx.OK200(w, payload)
+		return
+
 	case "/api/checkin/status":
 		if r.Method != http.MethodGet {
 			httpx.Fail(w, 405, "GET only")

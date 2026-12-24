@@ -28,6 +28,9 @@ type server struct {
 	pageOnce sync.Once
 	pageHTML []byte
 	pageOK   bool
+
+	// mediaMid 缓存 songmid → file.media_mid（legacy vkey 的 filename 必须用它）。
+	mediaMid sync.Map
 }
 
 // chinaIPPrefixes mirrors Http::randomChinaIP prefixes.

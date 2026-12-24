@@ -44,6 +44,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 	mux.HandleFunc("/wy/api/similar", rt.similar)
 	mux.HandleFunc("/wy/api/recommend/daily", rt.recommendDaily)
 	mux.HandleFunc("/wy/api/recommend/feed", rt.recommendFeed)
+	mux.HandleFunc("/wy/api/feed", rt.feed)
 	mux.HandleFunc("/wy/api/recommend/homepage", rt.recommendHomepage)
 	mux.HandleFunc("/wy/api/detail", rt.songDetails)
 	mux.HandleFunc("/wy/api/lyric/full", rt.lyricFull)

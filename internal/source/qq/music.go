@@ -375,6 +375,8 @@ func buildSongFromDetail(item *OObj) Song {
 	mv := jobj(item.get("mv"))
 	song.Extra.o.set("songmid", jstr(item.get("mid")))
 	song.Extra.o.set("song_id", jstr(item.get("id")))
+	// file.media_mid 是 legacy vkey filename 的正确输入，歌曲 mid 与它经常不相等。
+	song.Extra.o.set("media_mid", jstr(jobj(item.get("file")).get("media_mid")))
 	song.Extra.o.set("mv_vid", jstr(mv.get("vid")))
 	song.Extra.o.set("mv_id", jint(mv.get("id")))
 	return song
@@ -441,6 +443,16 @@ func (s *server) getDownloadURL(ctx context.Context, cookieStr string, song Song
 		songMID = v
 	}
 	guid := randomDigits()
+	// legacy 通道（vkey.GetVkeyServer / CgiGetVkey + media_mid filename）能拿到
+	// web 通道拿不到的真实地址：非无损请求优先走它，免费歌 128k/AAC 一次就成；
+	// 无损请求仍先走原来的通道（绿钻票据可能在那边拿到 flac），失败再回退。
+	q := strings.ToLower(strings.TrimSpace(quality))
+	mediaMid := s.mediaMidFor(ctx, cookieStr, song, songMID)
+	if q != "flac" && q != "lossless" && q != "sq" {
+		if u := s.legacyDownloadURL(ctx, cookieStr, songMID, mediaMid, quality); u != "" {
+			return u, nil
+		}
+	}
 	// 不再按会员探测结果裁剪候选档位：QQ 只在取地址阶段拒绝无权限的档位，
 	// 提前裁剪会因为探针歌曲误判而永远拿不到无损/320。
 	prefixes := qualityPrefixesFor(quality)
@@ -482,7 +494,19 @@ func (s *server) getDownloadURL(ctx context.Context, cookieStr string, song Song
 	if u := s.pickPlayableURL(ctx, jobj(jobj(result.get("req_1")).get("data")), infos, prefixes); u != "" {
 		return u, nil
 	}
+	if u := s.legacyDownloadURL(ctx, cookieStr, songMID, mediaMid, quality); u != "" {
+		return u, nil
+	}
 	return "", errParse("no playable url for this account (vip or region restricted)")
+}
+
+// mediaMidFor 取歌曲的 file.media_mid：详情响应已带的直接用，没有则回查单曲接口并缓存。
+func (s *server) mediaMidFor(ctx context.Context, cookieStr string, song Song, songMID string) string {
+	if v := strings.TrimSpace(song.extraStr("media_mid")); v != "" {
+		s.rememberMediaMid(songMID, v)
+		return v
+	}
+	return s.resolveMediaMid(ctx, cookieStr, songMID)
 }
 
 // pickPlayableURL walks the quality chain and returns the first link that really
