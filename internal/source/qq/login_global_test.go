@@ -20,17 +20,32 @@ import (
 type qrOfflineTransport struct {
 	t     *testing.T
 	calls int
+	paths []string
 }
 
 func (x *qrOfflineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	x.calls++
-	if req.URL.Hostname() != "ssl.ptlogin2.qq.com" || req.URL.Path != "/ptqrlogin" {
+	x.paths = append(x.paths, req.URL.Hostname()+req.URL.Path)
+	header := http.Header{}
+	status := http.StatusOK
+	body := ""
+	switch req.URL.Hostname() + req.URL.Path {
+	case "ssl.ptlogin2.qq.com/ptqrlogin":
+		header.Add("Set-Cookie", "uin=o0042; Path=/")
+		body = "ptuiCB('0','0','https://ssl.ptlogin2.graph.qq.com/check_sig?uin=o0042&amp;ptsigx=offline-sig','0','OK','offline');"
+	case "ssl.ptlogin2.graph.qq.com/check_sig":
+		status = http.StatusFound
+		header.Add("Set-Cookie", "p_skey=offline-pskey; Path=/")
+		header.Set("Location", qqLoginJumpAPI)
+	case "graph.qq.com/oauth2.0/authorize":
+		status = http.StatusFound
+		header.Set("Location", "https://y.qq.com/portal/wx_redirect.html?login_type=1&code=offline-code&state=state")
+	case "u.y.qq.com/cgi-bin/musicu.fcg":
+		body = `{"code":0,"req":{"code":0,"data":{"musicid":"42","musickey":"offline-personal"}}}`
+	default:
 		x.t.Fatalf("unexpected mocked QR request: %s", req.URL)
 	}
-	header := http.Header{}
-	header.Add("Set-Cookie", "uin=43; Path=/")
-	header.Add("Set-Cookie", "qqmusic_key=offline-personal; HttpOnly")
-	return &http.Response{StatusCode: 200, Header: header, Body: io.NopCloser(strings.NewReader("ptuiCB('0','0','','0','OK','offline');")), Request: req}, nil
+	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 }
 
 func TestDeviceQRSuccessReturnsCookieWithoutWritingGlobals(t *testing.T) {
@@ -54,7 +69,7 @@ func TestDeviceQRSuccessReturnsCookieWithoutWritingGlobals(t *testing.T) {
 	if got := store.Get(context.Background(), cookie.QQ); got != "uin=42; qqmusic_key=offline-server" {
 		t.Fatal("personal QR login replaced global credential")
 	}
-	if mock.calls != 1 {
-		t.Fatalf("mock QR request count: %d", mock.calls)
+	if mock.calls != 4 {
+		t.Fatalf("mock QR request count: %d paths=%v", mock.calls, mock.paths)
 	}
 }

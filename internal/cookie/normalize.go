@@ -204,11 +204,11 @@ func normalizeFor(name, raw string) (string, []string, error) {
 	}
 	switch name {
 	case QQ:
-		if !hasAny("uin", "wxuin", "musicid", "userid", "ptui_loginuin", "luin", "pt2gguin", "superuin", "p_uin") {
-			missing = append(missing, "uin/wxuin")
+		if !hasAny("uin", "wxuin", "musicid", "str_musicid", "qqmusic_uin", "userid", "user_id", "ptui_loginuin", "luin", "pt2gguin", "superuin", "p_uin") {
+			missing = append(missing, "uin/musicid")
 		}
-		if !hasAny("qqmusic_key", "qm_keyst", "musickey", "p_skey", "skey") {
-			missing = append(missing, "qqmusic_key/qm_keyst")
+		if !hasAny("qm_keyst", "qqmusic_key", "musickey", "music_key", "strMusicKey", "str_music_key") {
+			missing = append(missing, "qm_keyst/qqmusic_key")
 		}
 	case WY, WYQR:
 		if !hasAny("MUSIC_U") {
