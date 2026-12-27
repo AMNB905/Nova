@@ -3,14 +3,15 @@
 package system
 
 import (
-	"errors"
 	"fmt"
-	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
-	"unsafe"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -18,8 +19,9 @@ import (
 // startQSQRChild launches the Qishui helper. Microsoft Edge cannot start from a
 // LocalSystem service session on Windows (it exits before creating the DevTools
 // port), while the backend runs as LocalSystem via Task Scheduler. In that case
-// the helper is started in the active console user's session with the same
-// stdin/stdout pipes, so Edge runs in a normal desktop session.
+// the helper is launched through an interactive scheduled task in the logged-in
+// Administrator desktop session and talks to this process over a loopback TCP
+// socket.
 func startQSQRChild(node, script string) (*qsQRChild, error) {
 	if !runningAsLocalSystem() {
 		return startQSQRDirect(node, script)
@@ -64,140 +66,67 @@ func startQSQRDirect(node, script string) (*qsQRChild, error) {
 	}, nil
 }
 
+const qsQRTaskName = "NovaQSQR"
+
+type qsQRNotifyConn struct {
+	net.Conn
+	once sync.Once
+	done chan struct{}
+}
+
+func (c *qsQRNotifyConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil {
+		c.once.Do(func() { close(c.done) })
+	}
+	return n, err
+}
+
 func startQSQRInConsoleSession(node, script string) (*qsQRChild, error) {
-	sessionID := windows.WTSGetActiveConsoleSessionId()
-	if sessionID == 0xFFFFFFFF {
-		return nil, errors.New("启动汽水登录助手失败：当前没有已登录的桌面会话")
+	absScript, err := filepath.Abs(script)
+	if err != nil {
+		return nil, fmt.Errorf("启动汽水登录助手失败：%w", err)
 	}
-	var userToken windows.Token
-	if err := windows.WTSQueryUserToken(sessionID, &userToken); err != nil {
-		return nil, fmt.Errorf("启动汽水登录助手失败：无法取得桌面用户令牌（%w）", err)
-	}
-	defer userToken.Close()
-	var token windows.Token
-	if err := windows.DuplicateTokenEx(userToken, windows.TOKEN_ALL_ACCESS, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token); err != nil {
-		return nil, fmt.Errorf("启动汽水登录助手失败：无法创建主令牌（%w）", err)
-	}
-	defer token.Close()
-	var envBlock *uint16
-	if err := windows.CreateEnvironmentBlock(&envBlock, token, false); err != nil {
-		return nil, fmt.Errorf("启动汽水登录助手失败：无法创建运行环境（%w）", err)
-	}
-	defer windows.DestroyEnvironmentBlock(envBlock)
+	portFile := filepath.Join(filepath.Dir(absScript), "qs_qr_port.txt")
 
-	stdinR, stdinW, err := os.Pipe()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("启动汽水登录助手失败：无法创建本机通信端口（%w）", err)
 	}
-	stdoutR, stdoutW, err := os.Pipe()
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := os.WriteFile(portFile, []byte(strconv.Itoa(port)), 0o644); err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("启动汽水登录助手失败：无法写入通信端口（%w）", err)
+	}
+	taskCmd := fmt.Sprintf(`"%s" "%s" --tcp-port-file "%s"`, node, absScript, portFile)
+	create := exec.Command("schtasks.exe", "/create", "/tn", qsQRTaskName, "/tr", taskCmd, "/sc", "once", "/st", "00:00", "/ru", "Administrator", "/it", "/f")
+	if out, err := create.CombinedOutput(); err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("启动汽水登录助手失败：无法注册桌面任务（%v：%s）", err, strings.TrimSpace(string(out)))
+	}
+	run := exec.Command("schtasks.exe", "/run", "/tn", qsQRTaskName)
+	if out, err := run.CombinedOutput(); err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("启动汽水登录助手失败：无法触发桌面任务（%v：%s）", err, strings.TrimSpace(string(out)))
+	}
+	if tl, ok := listener.(*net.TCPListener); ok {
+		_ = tl.SetDeadline(time.Now().Add(20 * time.Second))
+	}
+	conn, err := listener.Accept()
+	_ = listener.Close()
 	if err != nil {
-		_ = stdinR.Close()
-		_ = stdinW.Close()
-		return nil, err
+		return nil, fmt.Errorf("启动汽水登录助手失败：助手未连接本机通信端口（%w）", err)
 	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		_ = stdinR.Close()
-		_ = stdinW.Close()
-		_ = stdoutR.Close()
-		_ = stdoutW.Close()
-		return nil, err
-	}
-	closeAll := func() {
-		_ = stdinR.Close()
-		_ = stdinW.Close()
-		_ = stdoutR.Close()
-		_ = stdoutW.Close()
-		_ = stderrR.Close()
-		_ = stderrW.Close()
-	}
-	// Only the child ends may be inherited by CreateProcessAsUser.
-	for _, pair := range []struct {
-		f           *os.File
-		inheritable bool
-	}{
-		{stdinR, true}, {stdinW, false},
-		{stdoutR, false}, {stdoutW, true},
-		{stderrR, false}, {stderrW, true},
-	} {
-		flags := uint32(0)
-		if pair.inheritable {
-			flags = windows.HANDLE_FLAG_INHERIT
-		}
-		if err := windows.SetHandleInformation(windows.Handle(pair.f.Fd()), windows.HANDLE_FLAG_INHERIT, flags); err != nil {
-			closeAll()
-			return nil, fmt.Errorf("启动汽水登录助手失败：无法设置管道继承属性（%w）", err)
-		}
-	}
-
-	appPtr, err := windows.UTF16PtrFromString(node)
-	if err != nil {
-		closeAll()
-		return nil, err
-	}
-	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{node, script}))
-	if err != nil {
-		closeAll()
-		return nil, err
-	}
-	cwdPtr, err := windows.UTF16PtrFromString(filepath.Dir(script))
-	if err != nil {
-		closeAll()
-		return nil, err
-	}
-	si := windows.StartupInfo{
-		Cb:        uint32(unsafe.Sizeof(windows.StartupInfo{})),
-		Flags:     windows.STARTF_USESTDHANDLES,
-		StdInput:  windows.Handle(stdinR.Fd()),
-		StdOutput: windows.Handle(stdoutW.Fd()),
-		StdErr:    windows.Handle(stderrW.Fd()),
-	}
-	var pi windows.ProcessInformation
-	flags := uint32(windows.CREATE_NO_WINDOW | windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_NEW_PROCESS_GROUP)
-	if err := windows.CreateProcessAsUser(token, appPtr, cmdLine, nil, nil, true, flags, envBlock, cwdPtr, &si, &pi); err != nil {
-		closeAll()
-		return nil, fmt.Errorf("启动汽水登录助手失败：无法在桌面会话中创建进程（%w）", err)
-	}
-	_ = windows.CloseHandle(pi.Thread)
-	// Parent no longer needs the child ends; close them so EOF is observed when
-	// the helper exits.
-	_ = stdinR.Close()
-	_ = stdoutW.Close()
-	_ = stderrW.Close()
-
-	go func() {
-		_, _ = io.Copy(os.Stderr, stderrR)
-		_ = stderrR.Close()
-	}()
-
-	handle := pi.Process
-	var mu sync.Mutex
-	closed := false
-	wait := func() error {
-		_, werr := windows.WaitForSingleObject(handle, windows.INFINITE)
-		var code uint32
-		_ = windows.GetExitCodeProcess(handle, &code)
-		mu.Lock()
-		if !closed {
-			closed = true
-			_ = windows.CloseHandle(handle)
-		}
-		mu.Unlock()
-		if werr != nil {
-			return werr
-		}
-		if code != 0 {
-			return fmt.Errorf("exit status %d", code)
-		}
-		return nil
-	}
-	kill := func() error {
-		mu.Lock()
-		defer mu.Unlock()
-		if closed {
+	notify := &qsQRNotifyConn{Conn: conn, done: make(chan struct{})}
+	return &qsQRChild{
+		stdin:  notify,
+		stdout: notify,
+		wait: func() error {
+			<-notify.done
 			return nil
-		}
-		return windows.TerminateProcess(handle, 1)
-	}
-	return &qsQRChild{stdin: stdinW, stdout: stdoutR, wait: wait, kill: kill}, nil
+		},
+		kill: func() error {
+			return conn.Close()
+		},
+	}, nil
 }

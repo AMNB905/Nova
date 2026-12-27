@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import net from 'node:net';
 import readline from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
 
@@ -100,7 +101,8 @@ window.__novaPassportRequest = request => new Promise(resolve => {
 window.__novaSecurityReady = () => Boolean(window.bdms && window._sdkGlueVersionMap && window._sdkGlueVersionMap.bdmsVersion);
 </script></head><body></body></html>`;
 
-function log(...args) { console.error('[qishui-qr]', ...args); }
+let logStream = process.stderr;
+function log(...args) { try { logStream.write('[qishui-qr] ' + args.map(String).join(' ') + '\n'); } catch (_) {} }
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function md5Hex(s) { return crypto.createHash('md5').update(s).digest('hex'); }
 function randomHex(bytes) { return crypto.randomBytes(bytes).toString('hex'); }
@@ -577,8 +579,9 @@ async function handleCheck() {
   return { ok: true, status: 'waiting' };
 }
 
+let replyStream = process.stdout;
 function writeReply(obj) {
-  process.stdout.write(JSON.stringify(obj) + '\n');
+  replyStream.write(JSON.stringify(obj) + '\n');
 }
 
 async function handleCommand(cmd) {
@@ -604,7 +607,29 @@ async function handleCommand(cmd) {
   }
 }
 
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let inputStream = process.stdin;
+const tcpArg = process.argv.indexOf('--tcp-port');
+const tcpFileArg = process.argv.indexOf('--tcp-port-file');
+let tcpPort = 0;
+if (tcpArg !== -1) {
+  tcpPort = Number(process.argv[tcpArg + 1]) || 0;
+} else if (tcpFileArg !== -1) {
+  try { tcpPort = Number(fs.readFileSync(process.argv[tcpFileArg + 1], 'utf8').trim()) || 0; } catch (_) {}
+}
+if (tcpPort > 0) {
+  const sock = net.connect(tcpPort, '127.0.0.1');
+  sock.setEncoding('utf8');
+  replyStream = sock;
+  logStream = { write() {} };
+  inputStream = sock;
+  const shutdown = async () => {
+    try { if (state.browser) await state.browser.stop(); } catch (_) {}
+    process.exit(0);
+  };
+  sock.on('error', shutdown);
+  sock.on('close', shutdown);
+}
+const rl = readline.createInterface({ input: inputStream, crlfDelay: Infinity });
 let chain = Promise.resolve();
 rl.on('line', line => {
   const text = line.trim();
