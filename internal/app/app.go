@@ -141,6 +141,7 @@ func (a *App) routes(ctx context.Context) {
 	}
 	kg.StartAutoCheckIn(ctx)
 	bd.StartAutoCheckIn(ctx)
+	qq.StartAutoRefresh(ctx, a.d)
 
 	// 账户服务独立挂一套 mux：根路径直出 /api.php、/avatars、/voice，
 	// 与旧账户服务的 URL 完全一致，隧道不用改路径。

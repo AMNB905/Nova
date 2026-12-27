@@ -157,8 +157,11 @@
       <div id="cQqFields" class="row hidden">
         <button id="cQqQrStart">QQ 扫码登录</button>
         <button id="cQqWxQrStart">微信扫码登录</button>
+        <button class="ghost" id="cQqRefreshStatusBtn">查看续期状态</button>
+        <button class="ghost" id="cQqRefreshNow">立即续期</button>
         <span class="muted" id="cQqHint">支持手机 QQ 或微信扫码登录（成功后自动保存到 QQ音乐）</span>
       </div>
+      <p class="muted hidden" id="cQqRefreshHint"></p>
       <div id="cQqQrBox" class="row hidden">
         <img id="cQqQrImg" alt="QQ音乐登录二维码" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;">
         <p class="muted" id="cQqQrStatus"></p>
@@ -503,6 +506,7 @@
     api("cookie_get", { method: "GET", query: "key=" + encodeURIComponent(key) }).then(function (g) {
       if ($("cKey").value === key) { $("cValue").value = g.cookie || ""; }
     });
+    if (key === "qq") { loadQqRefreshStatus(); }
   }
   var qqQrTicket = "", qqQrTimer = 0, qqQrType = "qq";
   function stopQqQr() {
@@ -513,6 +517,34 @@
     $("cQqWxQrStart").disabled = disabled;
   }
   function setQqQrStatus(text) { $("cQqQrStatus").textContent = text || ""; }
+  function formatSecondsCn(sec) {
+    sec = Math.max(0, Number(sec || 0));
+    var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+    if (d > 0) { return d + " 天 " + h + " 小时"; }
+    if (h > 0) { return h + " 小时 " + m + " 分钟"; }
+    return m + " 分钟";
+  }
+  function setQqRefreshHint(text, visible) {
+    var el = $("cQqRefreshHint");
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !visible);
+  }
+  function renderQqRefreshStatus(d) {
+    if (!d || !d.has_cookie) { setQqRefreshHint("续期状态：未配置 QQ Cookie", true); return; }
+    var parts = [];
+    parts.push(d.has_refresh_token ? "自动续期已启用（剩余不足 12 小时自动续期）" : "缺少 refresh_token，无法自动续期");
+    parts.push(d.expired ? "当前 musickey 已过期" : "musickey 剩余 " + formatSecondsCn(d.remaining_seconds));
+    if (d.refresh_count) { parts.push("已自动续期 " + d.refresh_count + " 次"); }
+    if (d.last_error) { parts.push("上次续期失败：" + d.last_error); }
+    setQqRefreshHint("续期状态：" + parts.join("；"), true);
+  }
+  function loadQqRefreshStatus() {
+    api("qq_cookie_status", { method: "GET" }).then(function (r) {
+      if ($("cKey").value !== "qq") { return; }
+      if (r.code !== 0) { setQqRefreshHint(r.message || "续期状态读取失败", true); return; }
+      renderQqRefreshStatus(r.data || {});
+    }).catch(function () { if ($("cKey").value === "qq") { setQqRefreshHint("续期状态读取失败，请检查网络", true); } });
+  }
   function pollQqQr() {
     if (!qqQrTicket) { return; }
     var ticket = qqQrTicket, type = qqQrType;
@@ -560,6 +592,16 @@
   }
   $("cQqQrStart").onclick = function () { startQqQr("qq"); };
   $("cQqWxQrStart").onclick = function () { startQqQr("wx"); };
+  $("cQqRefreshStatusBtn").onclick = function () { loadQqRefreshStatus(); };
+  $("cQqRefreshNow").onclick = function () {
+    setQqRefreshHint("正在续期…", true);
+    api("qq_cookie_refresh", { method: "POST", body: { force: true } }).then(function (r) {
+      setQqRefreshHint(r.message || (r.code === 0 ? "续期完成" : "续期失败"), true);
+      if (r.code === 0 && r.data && r.data.refreshed) { refreshCookieAfterQr("qq"); }
+      if (r.code === 0 && r.data && r.data.status) { renderQqRefreshStatus(r.data.status); }
+      else if (r.code !== 0) { loadQqRefreshStatus(); }
+    }).catch(function () { setQqRefreshHint("续期请求失败，请检查网络", true); });
+  };
   var wyQrTicket = "", wyQrTimer = 0, wyQrTarget = "wy";
   function wyTargetFor(key) { return key === "wy_qr" ? "wy_qr" : "wy"; }
   function stopWyQr() {
@@ -794,7 +836,8 @@
     else if (isWy) { label = "网易云 Cookie（MUSIC_U=...）"; }
     $("cValueLabel").textContent = label;
     if (isKugou) { $("cKgHint").textContent = key === "kg_std" ? "用酷狗音乐 App 扫码登录（请勿与概念版混用 Cookie）" : "用酷狗概念版 App 扫码登录（每日自动签到，请勿与酷狗音乐混用 Cookie）"; }
-    if (isQQ) { $("cQqHint").textContent = "支持手机 QQ 或微信扫码登录（成功后自动保存到 QQ音乐）"; }
+    if (isQQ) { $("cQqHint").textContent = "支持手机 QQ 或微信扫码登录（成功后自动保存到 QQ音乐，剩余不足 12 小时自动续期）"; loadQqRefreshStatus(); }
+    else { setQqRefreshHint("", false); }
     if (isWy) { $("cWyHint").textContent = key === "wy_qr" ? "使用网易云音乐 App 扫码登录（成功后自动保存到「网易云(扫码)」）" : "使用网易云音乐 App 扫码登录（成功后自动保存到「网易云」）"; }
   }
   $("cKey").onchange = updateCookieFields;

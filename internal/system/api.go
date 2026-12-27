@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,13 +12,14 @@ import (
 	"strings"
 
 	"ammusic/internal/httpx"
+	"ammusic/internal/source/qq"
 )
 
 // isDatabaseIndependentAction avoids delaying local configuration and runtime
 // observability endpoints on MySQL schema initialization.
 func isDatabaseIndependentAction(action string) bool {
 	switch action {
-	case "login", "cookie_list", "cookie_get", "cookie_save", "cookie_reset", "cookie_verify", "kg_qr_create", "kg_qr_check", "bd_qr_create", "bd_qr_check", "qq_qr_create", "qq_qr_check", "wy_qr_create", "wy_qr_check", "qs_qr_create", "qs_qr_check", "performance", "xk_status", "xk_step":
+	case "login", "cookie_list", "cookie_get", "cookie_save", "cookie_reset", "cookie_verify", "qq_cookie_status", "qq_cookie_refresh", "kg_qr_create", "kg_qr_check", "bd_qr_create", "bd_qr_check", "qq_qr_create", "qq_qr_check", "wy_qr_create", "wy_qr_check", "qs_qr_create", "qs_qr_check", "performance", "xk_status", "xk_step":
 		return true
 	default:
 		return false
@@ -135,6 +137,43 @@ func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.actionCookieVerify(w, r)
+	case "qq_cookie_status":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			writeCode(w, http.StatusMethodNotAllowed, 405, "仅支持 GET")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": qq.CookieRefreshStatusSnapshot(ctx, s.d)})
+	case "qq_cookie_refresh":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeCode(w, http.StatusMethodNotAllowed, 405, "仅支持 POST")
+			return
+		}
+		body := jsonBody(r)
+		force := toBool(body["force"])
+		if strings.TrimSpace(r.URL.Query().Get("force")) == "1" {
+			force = true
+		}
+		res := qq.MaybeRefreshQQCookie(ctx, s.d, force)
+		message := "未续期"
+		switch {
+		case res.Refreshed:
+			message = "已续期"
+		case res.Reason == "not_needed":
+			message = "未续期：有效期充足"
+		case res.Reason == "backoff":
+			message = fmt.Sprintf("未续期：失败退避中，%d 秒后可重试", res.RetryAfter)
+		case res.Reason == "no_refresh_token":
+			message = "未续期：Cookie 缺少 refresh_token，请重新扫码登录"
+		case res.Reason == "error":
+			message = "续期失败：" + res.Error
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": message, "data": res})
 	case "kg_qr_create":
 		if !s.requireAdmin(w, r) {
 			return
