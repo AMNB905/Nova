@@ -1,11 +1,9 @@
 package system
 
 import (
-	"context"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestQSQRHelpers(t *testing.T) {
@@ -34,7 +32,7 @@ func TestQSQRHelperIntegration(t *testing.T) {
 		t.Skipf("node unavailable: %v", err)
 	}
 	s := &srv{dir: t.TempDir()}
-	proc, err := s.startQSQRProc(context.Background())
+	proc, err := s.startQSQRProc()
 	if err != nil {
 		t.Skipf("helper unavailable: %v", err)
 	}
@@ -62,5 +60,4 @@ func TestQSQRHelperIntegration(t *testing.T) {
 	if status := asString(checked, "status"); status != "waiting" && status != "scanned" {
 		t.Fatalf("unexpected check status %q: %v", status, checked)
 	}
-	_ = time.Now()
 }

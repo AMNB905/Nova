@@ -3,7 +3,6 @@ package system
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
@@ -35,11 +34,18 @@ const (
 	qsQRCreateAttempts = 1
 )
 
+type qsQRChild struct {
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	wait   func() error
+	kill   func() error
+}
+
 type qsQRProc struct {
-	cmd      *exec.Cmd
 	stdin    io.WriteCloser
 	out      *bufio.Reader
 	done     chan struct{}
+	kill     func() error
 	mu       sync.Mutex
 	nextID   int
 	closed   bool
@@ -193,8 +199,8 @@ func (p *qsQRProc) stop() {
 			return
 		case <-time.After(1500 * time.Millisecond):
 		}
-		if p.cmd != nil && p.cmd.Process != nil {
-			_ = p.cmd.Process.Kill()
+		if p.kill != nil {
+			_ = p.kill()
 		}
 		select {
 		case <-p.done:
@@ -251,7 +257,7 @@ func qsFindNode() (string, error) {
 	return "", errors.New("未找到 Node.js 运行环境，无法启动汽水扫码登录")
 }
 
-func (s *srv) startQSQRProc(ctx context.Context) (*qsQRProc, error) {
+func (s *srv) startQSQRProc() (*qsQRProc, error) {
 	script, err := s.qsHelperPath()
 	if err != nil {
 		return nil, fmt.Errorf("写入汽水登录组件失败：%w", err)
@@ -260,28 +266,20 @@ func (s *srv) startQSQRProc(ctx context.Context) (*qsQRProc, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, node, script)
-	stdin, err := cmd.StdinPipe()
+	child, err := startQSQRChild(node, script)
 	if err != nil {
 		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, err
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("启动汽水登录助手失败：%w", err)
 	}
 	proc := &qsQRProc{
-		cmd:   cmd,
-		stdin: stdin,
-		out:   bufio.NewReaderSize(stdout, 64*1024),
+		stdin: child.stdin,
+		out:   bufio.NewReaderSize(child.stdout, 64*1024),
 		done:  make(chan struct{}),
+		kill:  child.kill,
 	}
 	go func() {
-		_ = cmd.Wait()
+		_ = child.wait()
+		_ = child.stdout.Close()
+		_ = child.stdin.Close()
 		close(proc.done)
 	}()
 	return proc, nil
@@ -355,7 +353,7 @@ func (s *srv) actionQSQRCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	var lastErr error
 	for attempt := 0; attempt < qsQRCreateAttempts; attempt++ {
-		proc, err := s.startQSQRProc(r.Context())
+		proc, err := s.startQSQRProc()
 		if err != nil {
 			lastErr = err
 			continue
