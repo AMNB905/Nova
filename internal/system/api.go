@@ -17,7 +17,7 @@ import (
 // observability endpoints on MySQL schema initialization.
 func isDatabaseIndependentAction(action string) bool {
 	switch action {
-	case "login", "cookie_list", "cookie_get", "cookie_save", "cookie_reset", "cookie_verify", "kg_qr_create", "kg_qr_check", "bd_qr_create", "bd_qr_check", "qq_qr_create", "qq_qr_check", "wy_qr_create", "wy_qr_check", "performance", "xk_status", "xk_step":
+	case "login", "cookie_list", "cookie_get", "cookie_save", "cookie_reset", "cookie_verify", "kg_qr_create", "kg_qr_check", "bd_qr_create", "bd_qr_check", "qq_qr_create", "qq_qr_check", "wy_qr_create", "wy_qr_check", "qs_qr_create", "qs_qr_check", "performance", "xk_status", "xk_step":
 		return true
 	default:
 		return false
@@ -175,6 +175,16 @@ func (s *srv) apiHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.actionWYQRCheck(w, r)
+	case "qs_qr_create":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		s.actionQSQRCreate(w, r)
+	case "qs_qr_check":
+		if !s.requireAdmin(w, r) {
+			return
+		}
+		s.actionQSQRCheck(w, r)
 	case "admin_overview":
 		if !s.requireAdmin(w, r) {
 			return

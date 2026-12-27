@@ -171,6 +171,14 @@
         <img id="cWyQrImg" alt="网易云登录二维码" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;">
         <p class="muted" id="cWyQrStatus"></p>
       </div>
+      <div id="cQsFields" class="row hidden">
+        <button id="cQsQrStart">生成汽水登录二维码</button>
+        <span class="muted" id="cQsHint">使用汽水音乐或抖音 App 扫码登录（成功后自动保存到「汽水音乐」）</span>
+      </div>
+      <div id="cQsQrBox" class="row hidden">
+        <img id="cQsQrImg" alt="汽水音乐登录二维码" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;">
+        <p class="muted" id="cQsQrStatus"></p>
+      </div>
       <div id="cKgFields" class="row hidden">
         <button id="cKgQrStart">生成登录二维码</button>
         <span class="muted" id="cKgHint">使用酷狗 App 扫码登录当前音源账号</span>
@@ -604,6 +612,54 @@
       setWyQrStatus("二维码生成失败，请检查网络");
     });
   };
+  var qsQrTicket = "", qsQrTimer = 0;
+  function stopQsQr() {
+    if (qsQrTimer) { clearInterval(qsQrTimer); qsQrTimer = 0; }
+  }
+  function setQsQrStatus(text) { $("cQsQrStatus").textContent = text || ""; }
+  function pollQsQr() {
+    if (!qsQrTicket) { return; }
+    var ticket = qsQrTicket;
+    api("qs_qr_check", { method: "GET", query: "ticket=" + encodeURIComponent(ticket) }).then(function (r) {
+      if (ticket !== qsQrTicket) { return; }
+      if (r.code !== 0) {
+        stopQsQr(); qsQrTicket = ""; setQsQrStatus(r.message || "登录状态查询失败"); return;
+      }
+      if (r.status === "waiting") { setQsQrStatus("等待扫码…"); }
+      else if (r.status === "scanned") { setQsQrStatus("已扫码，请在手机上确认登录"); }
+      else if (r.status === "success") {
+        stopQsQr(); qsQrTicket = "";
+        setQsQrStatus(r.message || "登录成功");
+        $("cQsQrImg").src = "";
+        $("cQsQrBox").classList.add("hidden");
+        refreshCookieAfterQr("qs");
+      } else if (r.status === "expired" || r.status === "failed") {
+        stopQsQr(); qsQrTicket = "";
+        setQsQrStatus(r.message || (r.status === "expired" ? "二维码已过期，请重新生成" : "登录失败，请重新生成"));
+      }
+    }).catch(function () { setQsQrStatus("网络异常，稍后重试"); });
+  }
+  $("cQsQrStart").onclick = function () {
+    stopQsQr();
+    qsQrTicket = "";
+    $("cQsQrBox").classList.add("hidden");
+    $("cQsQrImg").src = "";
+    setQsQrStatus("正在启动汽水安全登录，请稍候…");
+    $("cQsQrStart").disabled = true;
+    api("qs_qr_create", { method: "GET" }).then(function (r) {
+      $("cQsQrStart").disabled = false;
+      if ($("cKey").value !== "qs") { return; }
+      if (r.code !== 0) { show("cookiesRaw", r); setQsQrStatus(r.message || "二维码生成失败"); return; }
+      qsQrTicket = r.ticket;
+      $("cQsQrImg").src = r.image || "";
+      $("cQsQrBox").classList.remove("hidden");
+      setQsQrStatus("请用汽水音乐或抖音 App 扫码登录");
+      qsQrTimer = setInterval(pollQsQr, 2000);
+    }).catch(function () {
+      $("cQsQrStart").disabled = false;
+      setQsQrStatus("二维码生成失败，请检查网络");
+    });
+  };
   var kgQrTicket = "", kgQrTimer = 0, kgQrEdition = "concept";
   function kgEditionFor(key) { return key === "kg_std" ? "standard" : "concept"; }
   function stopKgQr() {
@@ -711,17 +767,22 @@
     var isKugou = key === "kg" || key === "kg_std";
     var isQQ = key === "qq";
     var isWy = key === "wy" || key === "wy_qr";
+    var isQs = key === "qs";
     $("cBodianFields").classList.toggle("hidden", !isBodian);
     $("cBDQrFields").classList.toggle("hidden", !isBodian);
     $("cCookieFields").classList.toggle("hidden", isBodian);
     $("cKgFields").classList.toggle("hidden", !isKugou);
     $("cQqFields").classList.toggle("hidden", !isQQ);
     $("cWyFields").classList.toggle("hidden", !isWy);
+    $("cQsFields").classList.toggle("hidden", !isQs);
     stopQqQr(); qqQrTicket = ""; qqQrType = "qq"; setQqQrButtonsDisabled(false);
     $("cQqQrBox").classList.add("hidden"); $("cQqQrImg").src = "";
     setQqQrStatus("");
     stopWyQr(); wyQrTicket = ""; $("cWyQrBox").classList.add("hidden"); $("cWyQrImg").src = "";
     setWyQrStatus("");
+    stopQsQr(); qsQrTicket = ""; $("cQsQrBox").classList.add("hidden"); $("cQsQrImg").src = "";
+    $("cQsQrStart").disabled = false;
+    setQsQrStatus("");
     stopKgQr(); kgQrTicket = ""; $("cKgQrBox").classList.add("hidden"); $("cKgQrImg").src = "";
     setKgQrStatus("");
     stopBdQr(); bdQrTicket = ""; $("cBDQrBox").classList.add("hidden"); $("cBDQrImg").src = "";
