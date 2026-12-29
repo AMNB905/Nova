@@ -354,17 +354,34 @@ func stripAudioFileExtension(value string) string {
 	return out
 }
 
-// normalizeArtwork mirrors normalizeArtwork(value).
-func normalizeArtwork(value string) string {
-	v := strings.ReplaceAll(strings.TrimSpace(value), "{size}", "500")
+var (
+	kgMusicArtworkSizeRe = regexp.MustCompile(`(/(?:stdmusic|custom|mcommon)/)\d+(/)`)
+	kgIconArtworkSizeRe  = regexp.MustCompile(`(/kugouicon/)\d+(/)`)
+)
+
+// kugouHDArtwork normalizes a Kugou artwork URL to its highest usable
+// resolution. Kugou music image buckets accept 1500px, while the icon bucket
+// caps out at 400px (larger sizes return 404).
+func kugouHDArtwork(value string) string {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return ""
+	}
 	switch {
 	case strings.HasPrefix(v, "//"):
-		return "https:" + v
+		v = "https:" + v
 	case strings.HasPrefix(v, "http://"):
-		return "https://" + strings.TrimPrefix(v, "http://")
-	default:
-		return v
+		v = "https://" + strings.TrimPrefix(v, "http://")
 	}
+	v = strings.ReplaceAll(v, "{size}", "1500")
+	v = kgIconArtworkSizeRe.ReplaceAllString(v, "${1}400${2}")
+	v = kgMusicArtworkSizeRe.ReplaceAllString(v, "${1}1500${2}")
+	return v
+}
+
+// normalizeArtwork mirrors normalizeArtwork(value).
+func normalizeArtwork(value string) string {
+	return kugouHDArtwork(value)
 }
 
 var (
@@ -403,10 +420,7 @@ func kgArtwork(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return ""
 	}
-	v := strings.ReplaceAll(strings.TrimSpace(value), "{size}", "500")
-	if strings.HasPrefix(v, "http://") {
-		v = "https://" + strings.TrimPrefix(v, "http://")
-	}
+	v := kugouHDArtwork(value)
 	if strings.HasPrefix(v, "https://") {
 		return v
 	}

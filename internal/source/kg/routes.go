@@ -207,7 +207,7 @@ func songFromBodyMap(m map[string]any) (Song, error) {
 		AlbumID:        jFirstText(m, "albumId", "album_id"),
 		Source:         "kugou",
 		RemoteID:       jFirstText(m, "remoteId", "remote_id", "hash"),
-		ArtworkURL:     jFirstText(m, "artworkUrl", "artwork", "cover"),
+		ArtworkURL:     kugouHDArtwork(jFirstText(m, "artworkUrl", "artwork", "cover")),
 		PlatformData:   map[string]string{},
 		CatalogArtists: nil,
 	}
@@ -1072,7 +1072,7 @@ func playlistFromMap(m map[string]any) Playlist {
 	p := Playlist{
 		ID:           firstNonEmpty(jText(m, "id"), jText(m, "playlistId"), jText(m, "playlist_id")),
 		Name:         firstNonEmpty(jText(m, "name"), jText(m, "title")),
-		ArtworkURL:   firstNonEmpty(jText(m, "artworkUrl"), jText(m, "artwork"), jText(m, "pic")),
+		ArtworkURL:   kugouHDArtwork(firstNonEmpty(jText(m, "artworkUrl"), jText(m, "artwork"), jText(m, "pic"))),
 		TrackCount:   clampInt(int(jFirstLongOrZero(m, "trackCount", "count")), 0, 1<<30),
 		CreatorName:  firstNonEmpty(jText(m, "creatorName"), jText(m, "creator")),
 		PlatformData: map[string]string{},

@@ -397,7 +397,7 @@ func TestCollectedAlbumsAndFollowedArtists(t *testing.T) {
 	if len(albums) != 1 || albums[0].ID != "900" || albums[0].Name != "专辑甲" || albums[0].ArtistName != "歌手甲" {
 		t.Fatalf("albums = %+v", albums)
 	}
-	if albums[0].ArtworkURL != "https://img/480.jpg" {
+	if albums[0].ArtworkURL != "https://img/1500.jpg" {
 		t.Fatalf("album artwork = %q", albums[0].ArtworkURL)
 	}
 	if albums[0].SongCount == nil || *albums[0].SongCount != 10 {
@@ -412,7 +412,7 @@ func TestCollectedAlbumsAndFollowedArtists(t *testing.T) {
 			},
 		},
 	})
-	if err != nil || len(followed) != 1 || followed[0].ID != "123" || followed[0].ArtworkURL != "https://p/480" {
+	if err != nil || len(followed) != 1 || followed[0].ID != "123" || followed[0].ArtworkURL != "https://p/1500" {
 		t.Fatalf("followed = %+v, err=%v", followed, err)
 	}
 	if _, err := parseKugouFollowedArtists(map[string]any{"data": map[string]any{}}); err == nil {

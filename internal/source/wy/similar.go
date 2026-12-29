@@ -96,7 +96,7 @@ func (rt *router) similar(w http.ResponseWriter, r *http.Request) {
 			ArtistNames: strings.ReplaceAll(s.SingerNames(), "/", "、"),
 			Album:       album,
 			Duration:    s.DurationMS(),
-			CoverImgURL: forceHTTPS(cover),
+			CoverImgURL: wyHDImage(cover),
 			Quality:     quality,
 		})
 	}

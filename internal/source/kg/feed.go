@@ -97,7 +97,7 @@ func (r kgFeedRawSong) candidate() (kgFeedCandidate, bool) {
 	if artist == "" {
 		artist = joinKugouSingers(r.SingerInfo)
 	}
-	cover := strings.ReplaceAll(strings.TrimSpace(firstNonEmpty(r.SizableCover, r.AlbumCover)), "{size}", "400")
+	cover := kugouHDArtwork(firstNonEmpty(r.SizableCover, r.AlbumCover))
 	dur := int64(r.TimeLength128)
 	if dur <= 0 || dur < 10000 {
 		dur = normalizeKugouDurationMs(int64(r.TimeLength))

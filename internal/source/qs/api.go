@@ -431,6 +431,22 @@ func urlListFirst(v any) string {
 	return jsonValueString(list[0])
 }
 
+var (
+	qsCropSizeRe = regexp.MustCompile(`-crop-center:\d+:\d+`)
+	qsC5SizeRe   = regexp.MustCompile(`c5_\d+x\d+`)
+)
+
+func upgradeQSImage(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	raw = strings.ReplaceAll(raw, "http://", "https://")
+	raw = qsCropSizeRe.ReplaceAllString(raw, "-crop-center:1440:1440")
+	raw = qsC5SizeRe.ReplaceAllString(raw, "c5_1440x1440")
+	return raw
+}
+
 // pickCover mirrors QishuiApi::pickCover.
 func pickCover(t map[string]any) string {
 	for _, candidate := range []any{
@@ -438,8 +454,8 @@ func pickCover(t map[string]any) string {
 		t["url_cover"],
 		t["cover"],
 	} {
-		if built, ok := buildImageURL(candidate, 1080); ok {
-			return built
+		if built, ok := buildImageURL(candidate, 1440); ok {
+			return upgradeQSImage(built)
 		}
 	}
 	for _, candidate := range []string{
@@ -450,7 +466,7 @@ func pickCover(t map[string]any) string {
 		urlListFirst(t["cover_large"]),
 	} {
 		if candidate != "" {
-			return candidate
+			return upgradeQSImage(candidate)
 		}
 	}
 	return ""

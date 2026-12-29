@@ -112,7 +112,7 @@ func resolveArtworkFromRoot(root map[string]any) string {
 	if found == "" {
 		return ""
 	}
-	return upgradeHTTPS(strings.ReplaceAll(found, "{size}", "500"))
+	return kugouHDArtwork(found)
 }
 
 func makeResolvedTrack(endpoint string, song *Song, cand hashCandidate, requested Quality, playbackURL string, root map[string]any) *Track {
@@ -250,7 +250,7 @@ func (s *service) resolveKugouAttempt(ctx context.Context, song *Song, hash stri
 		if playbackURL != "" {
 			artwork := ""
 			if raw := jText(root, "album_img"); raw != "" {
-				artwork = upgradeHTTPS(strings.ReplaceAll(raw, "{size}", "500"))
+				artwork = kugouHDArtwork(raw)
 			}
 			if artwork == "" {
 				artwork = song.ArtworkURL
@@ -935,7 +935,7 @@ func buildSongFromParams(get func(string) string) Song {
 		DurationMs:   parseInt64Loose(get("durationMs")),
 		Source:       "kugou",
 		RemoteID:     strings.TrimSpace(firstNonEmpty(get("hash"), get("remoteId"))),
-		ArtworkURL:   strings.TrimSpace(get("artworkUrl")),
+		ArtworkURL:   kugouHDArtwork(get("artworkUrl")),
 		PlatformData: map[string]string{},
 	}
 	if song.DurationMs <= 0 {
@@ -993,7 +993,7 @@ func songFromJSONMap(m map[string]any) Song {
 		DurationMs:   parseInt64Loose(get("durationMs", "duration_ms")),
 		Source:       "kugou",
 		RemoteID:     get("remoteId", "remote_id", "hash"),
-		ArtworkURL:   get("artworkUrl", "artwork_url"),
+		ArtworkURL:   kugouHDArtwork(get("artworkUrl", "artwork_url")),
 		PlatformData: map[string]string{},
 	}
 	if song.DurationMs <= 0 {

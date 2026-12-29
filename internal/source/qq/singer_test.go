@@ -54,7 +54,7 @@ func TestSingerSearchMapsProfileAndClampsNum(t *testing.T) {
 	if out.Singers[0].Name != "周杰伦" || out.Singers[0].ConcernNum != 51152194 {
 		t.Fatalf("first = %+v", out.Singers[0])
 	}
-	if out.Singers[0].PicURL != "https://y.qq.com/music/photo_new/T001R300x300M0000025NhlN2yWrP4.jpg" {
+	if out.Singers[0].PicURL != "https://y.qq.com/music/photo_new/T001R1500x1500M0000025NhlN2yWrP4.jpg" {
 		t.Fatalf("pic = %q", out.Singers[0].PicURL)
 	}
 }
@@ -114,7 +114,7 @@ func TestSingerAlbumsMapsCover(t *testing.T) {
 	if out.Total != 43 || len(out.Albums) != 1 || out.Albums[0].AlbumName != "周杰伦的床边故事" {
 		t.Fatalf("out = %+v", out)
 	}
-	if out.Albums[0].PicURL != "https://y.qq.com/music/photo_new/T002R300x300M000003RMaRI1iFoYd.jpg" {
+	if out.Albums[0].PicURL != "https://y.gtimg.cn/music/photo_new/T002R1500x1500M000003RMaRI1iFoYd.jpg" {
 		t.Fatalf("cover = %q", out.Albums[0].PicURL)
 	}
 }
@@ -213,7 +213,7 @@ func TestSingerAvatarNormalizesSize(t *testing.T) {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `"size":500`) || !strings.Contains(body, "T001R500x500M0000025NhlN2yWrP4.jpg") {
+	if !strings.Contains(body, `"size":1500`) || !strings.Contains(body, "T001R1500x1500M0000025NhlN2yWrP4.jpg") {
 		t.Fatalf("body = %s", body)
 	}
 }

@@ -154,7 +154,7 @@ func wyResize(rawURL, size string) string {
 func wyArtistPicSize(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "300y300"
+		return "1500y1500"
 	}
 	ok := true
 	parts := strings.Split(raw, "y")
@@ -174,7 +174,7 @@ func wyArtistPicSize(raw string) string {
 		}
 	}
 	if !ok {
-		return "300y300"
+		return "1500y1500"
 	}
 	return raw
 }
@@ -241,7 +241,7 @@ func (rt *router) searchArtists(r *http.Request, q string, limit, offset int) (*
 			ID:        a.ID,
 			Name:      a.Name,
 			Alias:     a.Alias,
-			Avatar:    wyResize(a.PicURL, "300y300"),
+			Avatar:    wyResize(a.PicURL, "1500y1500"),
 			AlbumSize: a.AlbumSize,
 			MusicSize: a.MusicSize,
 			Brief:     a.BriefDesc,
@@ -290,8 +290,8 @@ func (rt *router) artistHeadInfo(r *http.Request, id int64) (*artistProfile, err
 		ID:         a.ID,
 		Name:       a.Name,
 		Alias:      a.Alias,
-		Avatar:     wyResize(a.Avatar, "500y500"),
-		Cover:      wyResize(a.Cover, "500y500"),
+		Avatar:     wyResize(a.Avatar, "1500y1500"),
+		Cover:      wyResize(a.Cover, "1500y1500"),
 		Brief:      a.BriefDesc,
 		Identities: a.Identities,
 		MusicSize:  a.MusicSize,
@@ -371,7 +371,7 @@ func (rt *router) artistDetail(r *http.Request, id int64) (*artistProfile, []art
 		Name:      res.Artist.Name,
 		Alias:     res.Artist.Alias,
 		Trans:     res.Artist.Trans,
-		Avatar:    wyResize(res.Artist.PicURL, "500y500"),
+		Avatar:    wyResize(res.Artist.PicURL, "1500y1500"),
 		Brief:     res.Artist.BriefDesc,
 		AlbumSize: res.Artist.AlbumSize,
 		MusicSize: res.Artist.MusicSize,
@@ -533,7 +533,7 @@ func (rt *router) artistAlbums(r *http.Request, id int64, limit, offset int) (*a
 			ID:          a.ID,
 			Name:        a.Name,
 			Alias:       a.Alias,
-			Cover:       wyResize(a.PicURL, "500y500"),
+			Cover:       wyResize(a.PicURL, "1500y1500"),
 			PublishDate: wyDate(a.PublishTime),
 			Company:     a.Company,
 			Size:        a.Size,
@@ -671,7 +671,7 @@ func wyArtistSong(s map[string]any) artistSongItem {
 		Duration: duration / 1000,
 		Size:     size,
 		Bitrate:  bitrate,
-		Cover:    forceHTTPS(albumPic),
+		Cover:    wyHDImage(albumPic),
 		Link:     "https://music.163.com/song?id=" + id,
 		Source:   "netease",
 	}
@@ -773,7 +773,7 @@ func (rt *router) artistAvatarHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	size := wyArtistPicSize(httpx.QDefault(r, "size", "300y300"))
+	size := wyArtistPicSize(httpx.QDefault(r, "size", "1500y1500"))
 	credential := rt.loginCookie(r)
 	rt.serveCachedJSON(w, r, "singer/avatar", credential, func(w http.ResponseWriter, r *http.Request) {
 		head, err := rt.artistHeadInfo(r, id)

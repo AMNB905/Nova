@@ -223,6 +223,11 @@ func phpTrim(s string) string { return strings.TrimSpace(s) }
 
 func forceHTTPS(u string) string { return strings.ReplaceAll(u, "http://", "https://") }
 
+// wyHDImage returns a high-resolution artwork URL for NetEase CDN images.
+// Existing size parameters are replaced so cached low-resolution URLs cannot
+// leak back through API responses.
+func wyHDImage(raw string) string { return wyResize(raw, "1500y1500") }
+
 func phpEmpty(s string) bool { return s == "" || s == "0" }
 
 // ---------------------------------------------------------------------------
@@ -512,7 +517,7 @@ func (c *client) userPlaylists(uid string, limit, offset int64) ([]userPlaylist,
 		list = append(list, userPlaylist{
 			id:          id,
 			name:        phpTrim(sget(p, "name")),
-			cover:       forceHTTPS(sget(p, "coverImgUrl")),
+			cover:       wyHDImage(sget(p, "coverImgUrl")),
 			trackCount:  iget(p, "trackCount"),
 			playCount:   iget(p, "playCount"),
 			creator:     creator,
@@ -543,7 +548,7 @@ func normalizeTrack(song map[string]any) map[string]any {
 		"name":     sget(song, "name"),
 		"artists":  strings.Join(artists, "/"),
 		"album":    sget(al, "name"),
-		"picUrl":   forceHTTPS(sget(al, "picUrl")),
+		"picUrl":   wyHDImage(sget(al, "picUrl")),
 		"duration": iget(song, "dt"),
 		"mv":       iget(song, "mv"),
 	}
@@ -566,7 +571,7 @@ func normalizePlaylist(playlist map[string]any) map[string]any {
 	return map[string]any{
 		"id":          sget(playlist, "id"),
 		"name":        sget(playlist, "name"),
-		"coverImgUrl": forceHTTPS(sget(playlist, "coverImgUrl")),
+		"coverImgUrl": wyHDImage(sget(playlist, "coverImgUrl")),
 		"creator":     sget(mget(playlist, "creator"), "nickname"),
 		"trackCount":  iget(playlist, "trackCount"),
 		"playCount":   iget(playlist, "playCount"),
@@ -721,7 +726,7 @@ func (c *client) fetchAccountInfo() map[string]any {
 	}
 	return map[string]any{
 		"nickname":  sget(profile, "nickname"),
-		"avatarUrl": forceHTTPS(sget(profile, "avatarUrl")),
+		"avatarUrl": wyHDImage(sget(profile, "avatarUrl")),
 		"uid":       sget(profile, "userId"),
 	}
 }
@@ -922,7 +927,7 @@ func (c *client) fetchUserFromSetCookies(lines []string) map[string]any {
 	}
 	return map[string]any{
 		"nickname":  sget(profile, "nickname"),
-		"avatarUrl": forceHTTPS(sget(profile, "avatarUrl")),
+		"avatarUrl": wyHDImage(sget(profile, "avatarUrl")),
 		"uid":       sget(profile, "userId"),
 	}
 }

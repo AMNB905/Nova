@@ -25,7 +25,7 @@ func TestKugouFeedRawSongCandidate(t *testing.T) {
 	if c.AlbumAudio != "965636767" || c.AlbumID != "208456461" {
 		t.Fatalf("ids = %q/%q", c.AlbumAudio, c.AlbumID)
 	}
-	if c.Cover != "http://imge.kugou.com/stdmusic/400/cover.jpg" {
+	if c.Cover != "https://imge.kugou.com/stdmusic/1500/cover.jpg" {
 		t.Fatalf("cover = %q", c.Cover)
 	}
 	if c.DurationMS != 199000 || c.Artist != "歌手甲" || c.Title != "发现流之歌" {

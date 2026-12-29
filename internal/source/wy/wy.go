@@ -253,7 +253,7 @@ func searchTrackOut(s searchSong) trackOut {
 		Duration: s.duration / 1000,
 		Size:     0,
 		Bitrate:  0,
-		Cover:    forceHTTPS(s.picURL),
+		Cover:    wyHDImage(s.picURL),
 		Link:     "https://music.163.com/song?id=" + s.id,
 		Source:   "netease",
 	}
@@ -269,7 +269,7 @@ func normalizeTrackOut(s map[string]any) trackOut {
 		Duration: iget(s, "duration") / 1000,
 		Size:     0,
 		Bitrate:  0,
-		Cover:    forceHTTPS(sget(s, "picUrl")),
+		Cover:    wyHDImage(sget(s, "picUrl")),
 		Link:     "https://music.163.com/song?id=" + id,
 		Source:   "netease",
 	}
@@ -450,7 +450,7 @@ func (rt *router) account(w http.ResponseWriter, r *http.Request) {
 	}
 	uid := strVal(info["uid"])
 	nick := strVal(info["nickname"])
-	avatar := strVal(info["avatarUrl"])
+	avatar := wyHDImage(strVal(info["avatarUrl"]))
 	httpx.OK0(w, accountOut{LoggedIn: true, UID: &uid, Nickname: &nick, Avatar: &avatar})
 }
 
@@ -594,7 +594,7 @@ func (rt *router) playlist(w http.ResponseWriter, r *http.Request) {
 	httpx.OK0(w, playlistOut{
 		ID:          sget(info, "id"),
 		Name:        sget(info, "name"),
-		Cover:       forceHTTPS(sget(info, "coverImgUrl")),
+		Cover:       wyHDImage(sget(info, "coverImgUrl")),
 		Creator:     sget(info, "creator"),
 		TrackCount:  iget(info, "trackCount"),
 		PlayCount:   iget(info, "playCount"),
@@ -620,7 +620,7 @@ func (rt *router) playlistPaged(w http.ResponseWriter, r *http.Request, id strin
 	out := playlistOut{
 		ID:          sget(info, "id"),
 		Name:        sget(info, "name"),
-		Cover:       forceHTTPS(sget(info, "coverImgUrl")),
+		Cover:       wyHDImage(sget(info, "coverImgUrl")),
 		Creator:     sget(info, "creator"),
 		TrackCount:  iget(info, "trackCount"),
 		PlayCount:   iget(info, "playCount"),
@@ -806,7 +806,7 @@ func (rt *router) loginQRStatus(w http.ResponseWriter, r *http.Request) {
 		// A device login is personal. Administrators may explicitly promote a
 		// returned cookie via System, but this endpoint never writes globals.
 		nick := sget(j, "nickname")
-		avatar := forceHTTPS(sget(j, "avatarUrl"))
+		avatar := wyHDImage(sget(j, "avatarUrl"))
 		uid := sget(j, "uid")
 		saved := false
 		hint := "仅返回本次扫码 Cookie，未修改服务器全局凭据"

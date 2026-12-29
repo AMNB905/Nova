@@ -142,7 +142,7 @@ func TestRecommendHandlerEndToEnd(t *testing.T) {
 	if first["id"] != "7179611" || first["name"] != "深夜emo歌曲" || first["creator"] != "西西里" {
 		t.Fatalf("first item = %v", first)
 	}
-	if first["cover"] != "https://c1.kgimg.com/custom/500/20250805/a.jpg" {
+	if first["cover"] != "https://c1.kgimg.com/custom/1500/20250805/a.jpg" {
 		t.Fatalf("cover = %v", first["cover"])
 	}
 	if first["playCount"].(float64) != 82452846 || first["collectCount"].(float64) != 71627 {
@@ -152,7 +152,7 @@ func TestRecommendHandlerEndToEnd(t *testing.T) {
 		t.Fatalf("tags = %v", first["tags"])
 	}
 	second := env.Data.Items[1]
-	if second["id"] != "8888" || second["cover"] != "https://imge.kugou.com/kugouicon/165/c.jpg" || second["playCount"].(float64) != 123 {
+	if second["id"] != "8888" || second["cover"] != "https://imge.kugou.com/kugouicon/400/c.jpg" || second["playCount"].(float64) != 123 {
 		t.Fatalf("second item = %v", second)
 	}
 	if _, ok := first["infos"]; ok {

@@ -151,7 +151,7 @@ func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
 			Artist:     strings.Join(names, "、"),
 			Album:      t.Album.Name,
 			DurationMS: int64(t.Interval) * 1000,
-			Cover:      smallCover(songCover(t.Album.Mid)),
+			Cover:      songCover(t.Album.Mid),
 			Extra:      extra,
 		})
 	}

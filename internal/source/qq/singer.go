@@ -25,12 +25,12 @@ import (
 // https://y.qq.com/music/photo_new/T001R{size}x{size}M000{mid}.jpg。
 // SingerInfoServer 走 JCE、UnifiedHomepage 需要 encryptUin，都不在 JSON 通道内。
 
-var singerPicSizes = []int{150, 300, 500}
+var singerPicSizes = []int{150, 300, 500, 1500}
 
 func singerPicSize(size int) int {
 	switch {
-	case size <= 0:
-		return 300
+	case size <= 0 || size >= 800:
+		return 1500
 	case size < 225:
 		return 150
 	case size < 400:
@@ -47,10 +47,7 @@ func singerPic(mid string, size int) string {
 }
 
 func albumCover(albumMid string) string {
-	if albumMid == "" {
-		return ""
-	}
-	return fmt.Sprintf("https://y.qq.com/music/photo_new/T002R300x300M000%s.jpg", albumMid)
+	return songCover(albumMid)
 }
 
 type singerProfile struct {
@@ -193,7 +190,7 @@ func (s *server) searchSingers(ctx context.Context, cookieStr, query string, pag
 			CountryID:  jint(it.get("country_id")),
 			Country:    jstr(it.get("country")),
 			Trend:      jint(it.get("trend")),
-			PicURL:     singerPic(mid, 300),
+			PicURL:     singerPic(mid, 1500),
 		})
 		if len(out.Singers) >= num {
 			break
@@ -452,8 +449,8 @@ func (s *server) singerDetailRaw(ctx context.Context, cookieStr, singerMid strin
 func (s *server) singerHomepage(ctx context.Context, cookieStr, singerMid string, albums, songs int) (*singerHomepage, error) {
 	out := &singerHomepage{
 		Singer:    singerProfile{SingerMid: singerMid, Name: ""},
-		Avatar:    singerPic(singerMid, 300),
-		AvatarBig: singerPic(singerMid, 500),
+		Avatar:    singerPic(singerMid, 1500),
+		AvatarBig: singerPic(singerMid, 1500),
 		Albums:    []singerAlbum{},
 		Songs:     []singerSongItem{},
 	}
@@ -486,7 +483,7 @@ func (s *server) singerHomepage(ctx context.Context, cookieStr, singerMid string
 				OtherName: jstr(si.get("Fother_name")),
 				AreaID:    jint(si.get("Farea")),
 				CountryID: jint(si.get("Fcountry")),
-				PicURL:    singerPic(singerMid, 300),
+				PicURL:    singerPic(singerMid, 1500),
 			}
 			if out.Singer.SingerMid == "" {
 				out.Singer.SingerMid = singerMid
@@ -615,7 +612,7 @@ func (s *server) handleSingerAvatar(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, 400, "缺少 singer_mid")
 		return
 	}
-	size := httpx.Clamp(queryIntDefault(r, "size", 300), 1, 2000)
+	size := 1500
 	actual := singerPicSize(size)
 	httpx.OK0(w, objOf(
 		"mid", mid,

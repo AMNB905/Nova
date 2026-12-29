@@ -75,7 +75,7 @@ func TestSimilarMapsNeteaseFields(t *testing.T) {
 	if song.Duration != 324986 {
 		t.Fatalf("duration should stay in ms, got %d", song.Duration)
 	}
-	if song.CoverImgURL != "https://p3.music.126.net/a.jpg" {
+	if song.CoverImgURL != "https://p3.music.126.net/a.jpg?param=1500y1500" {
 		t.Fatalf("cover should be forced to https, got %q", song.CoverImgURL)
 	}
 	if song.Quality != "exhigh" {
@@ -134,7 +134,7 @@ func TestRecommendDailyMapsSongsToTrackOut(t *testing.T) {
 	if s.ID != "186016" || s.Artist != "周杰伦" || s.Duration != 269 {
 		t.Fatalf("track mapping wrong: %+v", s)
 	}
-	if s.Cover != "https://p1.music.126.net/b.jpg" {
+	if s.Cover != "https://p1.music.126.net/b.jpg?param=1500y1500" {
 		t.Fatalf("cover not https: %q", s.Cover)
 	}
 }

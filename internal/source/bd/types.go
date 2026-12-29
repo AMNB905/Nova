@@ -3,6 +3,7 @@ package bd
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -431,6 +432,12 @@ func jArray(m obj, keys ...string) []obj {
 	return nil
 }
 
+var (
+	bdAlbumCoverSizeRe = regexp.MustCompile(`(/star/albumcover/)\d+(/)`)
+	bdStarHeadSizeRe   = regexp.MustCompile(`(/star/starheads/)\d+(/)`)
+	bdQQCoverSizeRe    = regexp.MustCompile(`(p\.qpic\.cn/music_cover/[^/?#]+/)\d+`)
+)
+
 func bdArtworkURL(raw string) string {
 	v := strings.TrimSpace(raw)
 	if v == "" {
@@ -442,6 +449,9 @@ func bdArtworkURL(raw string) string {
 	if strings.HasPrefix(strings.ToLower(v), "http://") {
 		v = "https://" + v[len("http://"):]
 	}
+	v = bdAlbumCoverSizeRe.ReplaceAllString(v, "${1}1500${2}")
+	v = bdStarHeadSizeRe.ReplaceAllString(v, "${1}1000${2}")
+	v = bdQQCoverSizeRe.ReplaceAllString(v, "${1}1000")
 	return v
 }
 

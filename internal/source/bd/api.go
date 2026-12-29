@@ -107,7 +107,7 @@ func (p *parser) musicInfo(ctx context.Context, musicID float64) (*MusicInfo, er
 	info.Name = d["name"]
 	info.Artist = d["artist"]
 	info.Album = d["album"]
-	info.Cover = coverURL(d["albumPic"])
+	info.Cover = hdCoverURL(d["albumPic"])
 	info.CoverSmall = coverURL(d["albumPic120"])
 	info.DurationSec = d["duration"]
 	info.ReleaseDate = d["releaseDate"]
@@ -172,7 +172,7 @@ func mapSong(s obj) LegacySong {
 		Name:        firstTruthy(s["songName"], s["name"], ""),
 		Artist:      firstTruthy(s["artist"], ""),
 		Album:       firstTruthy(s["album"], ""),
-		Cover:       fixHTTPS(asString(s["albumPic"])),
+		Cover:       bdArtworkURL(asString(s["albumPic"])),
 		DurationSec: jsNumOr0(s["duration"]),
 		Subtitle:    firstTruthy(s["subtitle"], ""),
 	}
@@ -246,7 +246,7 @@ func (p *parser) searchArtists(ctx context.Context, keyword string, page, size f
 		out.Artists = append(out.Artists, Artist{
 			ID:         jsNumberAny(s["artistId"]),
 			Name:       firstTruthy(s["name"], ""),
-			Pic:        fixHTTPS(asString(s["pic"])),
+			Pic:        bdArtworkURL(asString(s["pic"])),
 			SongCount:  jsNumOr0(s["songNum"]),
 			AlbumCount: jsNumOr0(s["albumNum"]),
 		})
@@ -291,7 +291,7 @@ func (p *parser) searchAlbums(ctx context.Context, keyword string, page, size fl
 		out.Albums = append(out.Albums, Album{
 			ID:        jsNumberAny(firstTruthy(s["albumId"], s["id"], nil)),
 			Name:      firstTruthy(s["name"], ""),
-			Pic:       fixHTTPS(asString(s["pic"])),
+			Pic:       bdArtworkURL(asString(s["pic"])),
 			Artist:    firstTruthy(s["artist"], ""),
 			SongCount: jsNumOr0(s["musicCount"]),
 			Showtime:  firstTruthy(s["showtime"], ""),

@@ -85,7 +85,7 @@ func QRCheck(ctx context.Context, d *deps.Deps, key string) (*QRLoginStatus, err
 			Message:   "登录成功",
 			UID:       strings.TrimSpace(sget(j, "uid")),
 			Nickname:  strings.TrimSpace(sget(j, "nickname")),
-			AvatarURL: forceHTTPS(strings.TrimSpace(sget(j, "avatarUrl"))),
+			AvatarURL: wyHDImage(strings.TrimSpace(sget(j, "avatarUrl"))),
 			Cookie:    raw,
 		}, nil
 	default:

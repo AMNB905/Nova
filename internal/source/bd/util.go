@@ -188,3 +188,12 @@ func coverURL(v any) any {
 	}
 	return fixHTTPS(asString(v))
 }
+
+// hdCoverURL keeps the absent/null semantics of coverURL while upgrading the
+// returned artwork URL to the highest resolution the CDN supports.
+func hdCoverURL(v any) any {
+	if v == nil {
+		return nil
+	}
+	return bdArtworkURL(asString(v))
+}

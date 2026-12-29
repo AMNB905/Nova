@@ -23,7 +23,7 @@ func TestWYArtistSongMapsQualityAndMeta(t *testing.T) {
 	if out.ID != "185709" || out.Name != "稻香" || out.Artist != "周杰伦" {
 		t.Fatalf("identity = %+v", out)
 	}
-	if out.Album != "魔杰座" || out.Duration != 223 || out.Cover != "https://p2.music.126.net/a.jpg" {
+	if out.Album != "魔杰座" || out.Duration != 223 || out.Cover != "https://p2.music.126.net/a.jpg?param=1500y1500" {
 		t.Fatalf("album/duration/cover = %+v", out)
 	}
 	if out.Size != 50000000 || out.Bitrate != 1500 {
@@ -39,11 +39,11 @@ func TestWYArtistSongMapsQualityAndMeta(t *testing.T) {
 
 func TestWYArtistPicSizeAndDate(t *testing.T) {
 	cases := map[string]string{
-		"":            "300y300",
+		"":            "1500y1500",
 		"420y420":     "420y420",
-		"200":         "300y300",
-		"abc":         "300y300",
-		"10000y10000": "300y300",
+		"200":         "1500y1500",
+		"abc":         "1500y1500",
+		"10000y10000": "1500y1500",
 		"150y150":     "150y150",
 	}
 	for in, want := range cases {

@@ -41,10 +41,7 @@ type albumMeta struct {
 // clampCoverSize mirrors QQAlbum::clampCoverSize: only 90/300/500/800/1500 are
 // valid CDN sizes, anything else falls back to 1500.
 func clampCoverSize(size int) int {
-	switch size {
-	case 90, 300, 500, 800, 1500:
-		return size
-	}
+	_ = size
 	return 1500
 }
 

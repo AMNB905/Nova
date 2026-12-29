@@ -1789,17 +1789,7 @@ func (s *service) claimConceptBenefit(ctx context.Context) (CheckInResult, error
 // ---------------------------------------------------------------------------
 
 func collectionArtwork(value string) string {
-	v := strings.TrimSpace(value)
-	if v == "" {
-		return ""
-	}
-	switch {
-	case strings.HasPrefix(v, "http://"):
-		v = "https://" + strings.TrimPrefix(v, "http://")
-	case strings.HasPrefix(v, "//"):
-		v = "https:" + v
-	}
-	return strings.ReplaceAll(v, "{size}", "480")
+	return kugouHDArtwork(value)
 }
 
 func parseKugouCollectedAlbumsFromRows(rows []kugouPlaylistRow) []AlbumRef {
@@ -2164,10 +2154,7 @@ func parseKugouFollowedArtists(root map[string]any) ([]ArtistRef, error) {
 		if strings.TrimSpace(pic) == "" {
 			pic = jText(extra, "k_pic")
 		}
-		pic = strings.TrimSpace(strings.ReplaceAll(pic, "{size}", "480"))
-		if pic != "" {
-			pic = upgradeHTTPS(pic)
-		}
+		pic = kugouHDArtwork(pic)
 		artists = append(artists, ArtistRef{ID: id, Name: name, ArtworkURL: pic})
 	}
 	return dedupeArtists(artists), nil

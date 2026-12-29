@@ -628,7 +628,7 @@ func TestAdminWYQRLoginSavesSelectedCookieSlot(t *testing.T) {
 	rec = qrAPIRequest(t, s, "wy_qr_check", q, true)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"success"`) ||
 		!strings.Contains(rec.Body.String(), `"nickname":"网易测试"`) ||
-		!strings.Contains(rec.Body.String(), `"avatarUrl":"https://p1.music.126.net/avatar.jpg"`) {
+		!strings.Contains(rec.Body.String(), `"avatarUrl":"https://p1.music.126.net/avatar.jpg?param=1500y1500"`) {
 		t.Fatalf("wy_qr_check success(wy) status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), "offline-wy") {

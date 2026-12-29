@@ -52,7 +52,7 @@ func (rt *router) feed(w http.ResponseWriter, r *http.Request) {
 			Artist:     it.Artist,
 			Album:      it.Album,
 			DurationMS: it.DurationMS,
-			Cover:      forceHTTPS(strings.TrimSpace(it.Cover)),
+			Cover:      wyHDImage(strings.TrimSpace(it.Cover)),
 		})
 	}
 	httpx.OK200(w, recofeed.Response("netease", tracks, session, session+1))

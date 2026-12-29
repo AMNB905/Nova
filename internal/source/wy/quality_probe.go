@@ -47,7 +47,7 @@ func probeQuality(ctx context.Context, d *deps.Deps, id string) (quality.Song, [
 		if obj, ok := songs[0].(map[string]any); ok {
 			song.Name = sget(obj, "name")
 			song.Album = sget(mget(obj, "al"), "name")
-			song.Cover = forceHTTPS(sget(mget(obj, "al"), "picUrl"))
+			song.Cover = wyHDImage(sget(mget(obj, "al"), "picUrl"))
 			names := []string{}
 			for _, a := range lget(obj, "ar") {
 				if am, ok := a.(map[string]any); ok {

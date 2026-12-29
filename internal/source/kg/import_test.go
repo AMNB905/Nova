@@ -68,7 +68,7 @@ window.$output = {"info":{"listinfo":{"name":"A","pic":"http:\/\/c1.kgimg.com\/s
 	if playlist.Name != "A" || playlist.CreatorName != "AM" || playlist.TrackCount != 1 {
 		t.Fatalf("unexpected playlist meta: %+v", playlist)
 	}
-	if playlist.ArtworkURL != "https://c1.kgimg.com/stdmusic/500/cover.jpg" {
+	if playlist.ArtworkURL != "https://c1.kgimg.com/stdmusic/1500/cover.jpg" {
 		t.Fatalf("artwork = %q", playlist.ArtworkURL)
 	}
 	if playlist.PlatformData["global_collection_id"] != "collection_3_2175596510_3_0" ||

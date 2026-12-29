@@ -63,7 +63,7 @@ func revTrackOut(s netease.Song) trackOut {
 		Duration: s.DurationMS() / 1000,
 		Size:     size,
 		Bitrate:  bitrate,
-		Cover:    forceHTTPS(cover),
+		Cover:    wyHDImage(cover),
 		Link:     "https://music.163.com/song?id=" + id,
 		Source:   "netease",
 	}
@@ -159,7 +159,7 @@ func (rt *router) recommendFeed(w http.ResponseWriter, r *http.Request) {
 				block.Entries = append(block.Entries, feedEntryOut{
 					ID:         strconv.FormatInt(e.ID, 10),
 					Name:       e.Name,
-					Cover:      forceHTTPS(e.PicURL),
+					Cover:      wyHDImage(e.PicURL),
 					PlayCount:  e.PlayCount,
 					TrackCount: e.TrackCount,
 					ArtistName: e.ArtistName,
