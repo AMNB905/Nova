@@ -1,8 +1,8 @@
 // Package mc 把网络小说 / 漫画抓取接口（原 C:\漫画小说 独立服务）并入 Nova 后端。
 //
 // 路由前缀 /mc/api/，除 /mc/api/health 外都需要设备凭证（与 ac、qq 等模块一致）。
-// 抓取源：MangaDex（漫画）、Project Gutenberg（公版小说）、笔趣阁345（网络小说）、
-// 可选的 JSON 规则源，以及仅供测试的 demo 源。
+// 抓取源：MangaDex / CopyManga（漫画）、Project Gutenberg（公版小说）、
+// 笔趣阁345 / 书海阁 / 笔趣阁5（网络小说）、可选的 JSON 规则源，以及仅供测试的 demo 源。
 //
 // 端点：
 //
@@ -28,21 +28,27 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"ammusic/internal/cache"
 	"ammusic/internal/config"
 	"ammusic/internal/deps"
 	"ammusic/internal/httpx"
 	"ammusic/internal/security"
+	"ammusic/internal/source/mc/alias"
 	"ammusic/internal/source/mc/biquge345"
+	"ammusic/internal/source/mc/biquge5"
 	"ammusic/internal/source/mc/crawler"
 	"ammusic/internal/source/mc/demo"
 	"ammusic/internal/source/mc/gutenberg"
+	"ammusic/internal/source/mc/mangacopy"
 	"ammusic/internal/source/mc/mangadex"
 	"ammusic/internal/source/mc/rulesource"
+	"ammusic/internal/source/mc/shuhaige"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -57,11 +63,12 @@ const (
 )
 
 type server struct {
-	cfg    *config.Config
-	d      *deps.Deps
-	svc    *crawler.Service
-	outDir string
-	flight singleflight.Group
+	cfg     *config.Config
+	d       *deps.Deps
+	svc     *crawler.Service
+	aliases *alias.Resolver
+	outDir  string
+	flight  singleflight.Group
 }
 
 // Register mounts the media crawler module under /mc/api/.
@@ -83,6 +90,9 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		outDir = filepath.Join(dataDir, "mc", "downloads")
 	}
 	s := &server{cfg: cfg, d: d, svc: svc, outDir: outDir}
+	if cfg.MC.QueryAlias {
+		s.aliases = alias.New(alias.Options{})
+	}
 	slog.Info("mc module ready", "sources", len(svc.Sources()), "downloadDir", outDir)
 	mux.HandleFunc("/mc/api/", s.serve)
 	mux.HandleFunc("/mc/api", func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +103,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 // NewService 根据配置构建抓取服务，供 Register 与测试复用。
 func buildService(mc config.MediaCrawlerConfig) *crawler.Service {
 	client := crawler.NewHTTPClient(crawler.HTTPClientOptions{
-		MinInterval: 250 * time.Millisecond,
+		MinInterval: 200 * time.Millisecond,
 		Retries:     2,
 		Timeout:     180 * time.Second,
 	})
@@ -139,6 +149,30 @@ func buildService(mc config.MediaCrawlerConfig) *crawler.Service {
 		src, err := biquge345.New(biquge345.Options{Client: client})
 		if err != nil {
 			slog.Warn("mc source build failed", "source", "biquge345", "err", err)
+		} else {
+			register(src)
+		}
+	}
+	if mc.Mangacopy {
+		src, err := mangacopy.New(mangacopy.Options{Client: client})
+		if err != nil {
+			slog.Warn("mc source build failed", "source", "mangacopy", "err", err)
+		} else {
+			register(src)
+		}
+	}
+	if mc.Shuhaige {
+		src, err := shuhaige.New(shuhaige.Options{Client: client})
+		if err != nil {
+			slog.Warn("mc source build failed", "source", "shuhaige", "err", err)
+		} else {
+			register(src)
+		}
+	}
+	if mc.Biquge5 {
+		src, err := biquge5.New(biquge5.Options{Client: client})
+		if err != nil {
+			slog.Warn("mc source build failed", "source", "biquge5", "err", err)
 		} else {
 			register(src)
 		}
@@ -275,10 +309,10 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request, method str
 		req.TotalLimit = 200
 	}
 	if req.Concurrency <= 0 {
-		req.Concurrency = 4
-	}
-	if req.Concurrency > 8 {
 		req.Concurrency = 8
+	}
+	if req.Concurrency > 16 {
+		req.Concurrency = 16
 	}
 
 	params := url.Values{
@@ -289,21 +323,208 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request, method str
 		"total_limit": {strconv.Itoa(req.TotalLimit)},
 		"concurrency": {strconv.Itoa(req.Concurrency)},
 	}
-	s.cached(w, r, "search", params, mcSearchTTL, func(any) bool { return true }, func(ctx context.Context) (any, error) {
-		resp, err := s.svc.Search(ctx, crawler.SearchQuery{
-			Keyword: req.Keyword,
-			Page:    req.Page,
-			Limit:   req.Limit,
-		}, crawler.SearchOptions{
+	s.cached(w, r, "search", params, mcSearchTTL, func(v any) bool {
+		resp, ok := v.(crawler.SearchResponse)
+		return ok && len(resp.Errors) == 0
+	}, func(ctx context.Context) (any, error) {
+		return s.searchWithAliases(ctx, req, crawler.SearchOptions{
 			Sources:     req.Sources,
 			TotalLimit:  req.TotalLimit,
 			Concurrency: req.Concurrency,
 		})
-		if err != nil {
-			return nil, err
-		}
-		return resp, nil
 	})
+}
+
+func (s *server) searchWithAliases(ctx context.Context, req searchRequest, opts crawler.SearchOptions) (crawler.SearchResponse, error) {
+	var aliasCh chan []string
+	if s.aliases != nil {
+		aliasCh = make(chan []string, 1)
+		go func() {
+			aliasCh <- s.aliases.Expand(ctx, req.Keyword)
+		}()
+	}
+	base, baseErr := s.svc.Search(ctx, crawler.SearchQuery{
+		Keyword: req.Keyword,
+		Page:    req.Page,
+		Limit:   req.Limit,
+	}, opts)
+
+	var aliases []string
+	if aliasCh != nil {
+		select {
+		case aliases = <-aliasCh:
+		case <-time.After(2 * time.Second):
+		case <-ctx.Done():
+		}
+	}
+	aliasKeywords := pickAliasKeywords(aliases, req.Keyword)
+	if len(aliasKeywords) == 0 || hasExactTitleMatch(base.Items, req.Keyword) {
+		if baseErr != nil {
+			return base, baseErr
+		}
+		return rankSearchResponse(base, req.Keyword, nil), nil
+	}
+
+	type aliasResult struct {
+		resp crawler.SearchResponse
+		err  error
+	}
+	aliasTotalLimit := opts.TotalLimit
+	if aliasTotalLimit <= 0 || aliasTotalLimit > req.Limit*2 {
+		aliasTotalLimit = req.Limit * 2
+	}
+	aliasOpts := opts
+	aliasOpts.TotalLimit = aliasTotalLimit
+	if aliasOpts.TotalLimit < 20 {
+		aliasOpts.TotalLimit = 20
+	}
+	results := make(chan aliasResult, len(aliasKeywords))
+	for _, kw := range aliasKeywords {
+		go func(kw string) {
+			aCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			defer cancel()
+			resp, err := s.svc.Search(aCtx, crawler.SearchQuery{
+				Keyword: kw,
+				Page:    1,
+				Limit:   req.Limit,
+			}, aliasOpts)
+			results <- aliasResult{resp: resp, err: err}
+		}(kw)
+	}
+	merged := crawler.SearchResponse{Items: append([]crawler.Book(nil), base.Items...)}
+	if len(base.Errors) > 0 {
+		merged.Errors = append(merged.Errors, base.Errors...)
+	}
+	seen := make(map[string]struct{}, len(merged.Items))
+	for _, book := range merged.Items {
+		seen[book.SourceID+"\x00"+book.ID] = struct{}{}
+	}
+	for range aliasKeywords {
+		result := <-results
+		if result.err != nil {
+			continue
+		}
+		for _, book := range result.resp.Items {
+			key := book.SourceID + "\x00" + book.ID
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			merged.Items = append(merged.Items, book)
+		}
+	}
+	merged = rankSearchResponse(merged, req.Keyword, aliasKeywords)
+	if opts.TotalLimit > 0 && len(merged.Items) > opts.TotalLimit {
+		merged.Items = merged.Items[:opts.TotalLimit]
+	}
+	if len(merged.Items) == 0 && baseErr != nil {
+		return merged, baseErr
+	}
+	return merged, nil
+}
+
+func pickAliasKeywords(aliases []string, original string) []string {
+	seen := map[string]struct{}{compactKey(original): {}}
+	out := make([]string, 0, 2)
+	for _, item := range aliases {
+		item = strings.TrimSpace(item)
+		key := compactKey(item)
+		if key == "" || len([]rune(key)) < 2 {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+		if len(out) >= 2 {
+			break
+		}
+	}
+	return out
+}
+
+func hasExactTitleMatch(items []crawler.Book, keyword string) bool {
+	target := compactKey(keyword)
+	if target == "" {
+		return false
+	}
+	for _, book := range items {
+		if compactKey(book.Title) == target {
+			return true
+		}
+	}
+	return false
+}
+
+func rankSearchResponse(resp crawler.SearchResponse, original string, aliases []string) crawler.SearchResponse {
+	if len(resp.Items) < 2 {
+		return resp
+	}
+	type scoredBook struct {
+		book  crawler.Book
+		score int
+	}
+	scored := make([]scoredBook, 0, len(resp.Items))
+	for _, book := range resp.Items {
+		score := bookRelevanceScore(book, original, aliases)
+		scored = append(scored, scoredBook{book: book, score: score})
+	}
+	sort.SliceStable(scored, func(i, j int) bool { return scored[i].score > scored[j].score })
+	for i := range scored {
+		resp.Items[i] = scored[i].book
+	}
+	return resp
+}
+
+func bookRelevanceScore(book crawler.Book, original string, aliases []string) int {
+	title := compactKey(book.Title)
+	if title == "" {
+		return 0
+	}
+	bestTitle := 0
+	for _, needle := range append([]string{original}, aliases...) {
+		n := compactKey(needle)
+		if n == "" {
+			continue
+		}
+		score := 0
+		switch {
+		case title == n:
+			score = 100
+		case strings.Contains(title, n):
+			score = 85
+		case len([]rune(title)) >= 2 && strings.Contains(n, title):
+			score = 70
+		}
+		if score > 0 && needle == original {
+			score += 10
+		}
+		if score > bestTitle {
+			bestTitle = score
+		}
+	}
+	if bestTitle > 0 {
+		return bestTitle
+	}
+	author := compactKey(book.Author)
+	for _, needle := range append([]string{original}, aliases...) {
+		n := compactKey(needle)
+		if n != "" && strings.Contains(author, n) {
+			return 30
+		}
+	}
+	return 0
+}
+
+func compactKey(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(raw) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 type resolveRequest struct {

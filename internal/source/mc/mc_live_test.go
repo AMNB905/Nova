@@ -49,7 +49,7 @@ func TestLiveHTTP(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	t.Logf("sources: %s", strings.Join(ids, ", "))
-	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345"} {
+	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "shuhaige", "biquge5"} {
 		found := false
 		for _, id := range ids {
 			if id == want {
@@ -192,6 +192,121 @@ func TestLiveHTTP(t *testing.T) {
 			t.Fatalf("gutenberg text too short: %d runes", len([]rune(text)))
 		}
 		t.Logf("gutenberg: %s (%s) chapter=%s runes=%d", book.Title, book.Author, content.Chapter.Title, len([]rune(text)))
+	})
+
+	// 5. 角色别名搜索：错别字/角色名解析为作品名，返回可阅读的漫画
+	t.Run("alias", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "水源千鹤", "limit": 10, "total_limit": 20,
+		})
+		start := time.Now()
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("alias search returned no items, errors=%v", search.Errors)
+		}
+		found := false
+		for _, item := range search.Items {
+			if strings.Contains(item.Title, "租借女友") || strings.Contains(strings.ToLower(item.Title), "kanojo") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			top := search.Items
+			if len(top) > 5 {
+				top = top[:5]
+			}
+			t.Fatalf("alias search did not surface 租借女友: %+v", top)
+		}
+		t.Logf("alias search: items=%d in %.2fs", len(search.Items), time.Since(start).Seconds())
+	})
+
+	// 6. 书海阁网络小说
+	t.Run("shuhaige", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "宿命之环", "sources": []string{"shuhaige"}, "limit": 5, "total_limit": 5,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("shuhaige search returned no items, errors=%v", search.Errors)
+		}
+		hit := search.Items[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=shuhaige&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) == 0 {
+			t.Fatalf("shuhaige book has no chapters: %+v", book)
+		}
+		ch := book.Chapters[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=shuhaige&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(ch.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		text := strings.TrimSpace(content.Text)
+		if len([]rune(text)) < 200 || countHan(text) < 100 {
+			t.Fatalf("shuhaige chapter not readable: runes=%d han=%d", len([]rune(text)), countHan(text))
+		}
+		t.Logf("shuhaige: %s chapters=%d chapter=%s runes=%d", book.Title, len(book.Chapters), content.Chapter.Title, len([]rune(text)))
+	})
+
+	// 7. CopyManga 漫画
+	t.Run("mangacopy", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "海贼王", "sources": []string{"mangacopy"}, "limit": 3, "total_limit": 3,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("mangacopy search returned no items, errors=%v", search.Errors)
+		}
+		hit := search.Items[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=mangacopy&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) == 0 {
+			t.Fatalf("mangacopy book has no chapters: %+v", book)
+		}
+		ch := book.Chapters[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=mangacopy&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(ch.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		if len(content.Pages) == 0 {
+			t.Fatalf("mangacopy chapter has no pages: %+v", content.Chapter)
+		}
+		liveSvc := buildService(cfg.MC)
+		src, err := liveSvc.Registry.Get("mangacopy")
+		if err != nil {
+			t.Fatalf("get source: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		img, err := src.FetchPage(ctx, content.Pages[0])
+		if err != nil {
+			t.Fatalf("fetch page: %v", err)
+		}
+		kind := http.DetectContentType(img)
+		if !strings.HasPrefix(kind, "image/") || len(img) < 4096 {
+			t.Fatalf("mangacopy page not an image: %s %d bytes", kind, len(img))
+		}
+		t.Logf("mangacopy: %s chapters=%d chapter=%s pages=%d first=%s %d bytes", book.Title, len(book.Chapters), content.Chapter.Title, len(content.Pages), kind, len(img))
 	})
 }
 

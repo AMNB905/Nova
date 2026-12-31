@@ -173,13 +173,17 @@ type AnichConfig struct {
 }
 
 // MediaCrawlerConfig 是网络小说/漫画抓取模块（/mc/api）的配置。
-// 内置来源：MangaDex（漫画）、Project Gutenberg（公版小说）、笔趣阁345（网络小说）；
-// RulesFile 可额外加载 JSON 规则源。
+// 内置来源：MangaDex（漫画）、CopyManga（漫画）、Project Gutenberg（公版小说）、
+// 笔趣阁345 / 书海阁 / 笔趣阁5（网络小说）；RulesFile 可额外加载 JSON 规则源。
 type MediaCrawlerConfig struct {
 	// MangaDexLanguages 如 ["en","zh-hk"] 或 ["all"]；空数组关闭 MangaDex。
 	MangaDexLanguages      []string `json:"mangadexLanguages"`
 	MangaDexDataSaver      bool     `json:"mangadexDataSaver"`
+	Mangacopy              bool     `json:"mangacopy"`
 	Biquge345              bool     `json:"biquge345"`
+	Shuhaige               bool     `json:"shuhaige"`
+	Biquge5                bool     `json:"biquge5"`
+	QueryAlias             bool     `json:"queryAlias"`
 	Gutenberg              bool     `json:"gutenberg"`
 	GutenbergSplitChapters bool     `json:"gutenbergSplitChapters"`
 	Demo                   bool     `json:"demo"`
@@ -274,7 +278,11 @@ func Default() *Config {
 		MC: MediaCrawlerConfig{
 			MangaDexLanguages: []string{"en", "zh-hk"},
 			MangaDexDataSaver: true,
+			Mangacopy:         true,
 			Biquge345:         true,
+			Shuhaige:          true,
+			Biquge5:           true,
+			QueryAlias:        true,
 			Gutenberg:         true,
 		},
 		System: SystemConfig{AdminPassword: ""},
@@ -340,7 +348,11 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 		cfg.MC.MangaDexLanguages = splitCSV(v)
 	}
 	envBool(&cfg.MC.MangaDexDataSaver, "MC_MANGADEX_DATA_SAVER")
+	envBool(&cfg.MC.Mangacopy, "MC_MANGACOPY")
 	envBool(&cfg.MC.Biquge345, "MC_BIQUGE345")
+	envBool(&cfg.MC.Shuhaige, "MC_SHUHAIGE")
+	envBool(&cfg.MC.Biquge5, "MC_BIQUGE5")
+	envBool(&cfg.MC.QueryAlias, "MC_QUERY_ALIAS")
 	envBool(&cfg.MC.Gutenberg, "MC_GUTENBERG")
 	envBool(&cfg.MC.GutenbergSplitChapters, "MC_GUTENBERG_SPLIT")
 	envBool(&cfg.MC.Demo, "MC_DEMO")

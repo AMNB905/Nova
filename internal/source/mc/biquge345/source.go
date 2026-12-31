@@ -88,7 +88,9 @@ func New(opts Options) (*Source, error) {
 		})
 	}
 	if opts.SearchAttempts <= 0 {
-		opts.SearchAttempts = 2
+		// Keep a single attempt by default: retries sleep for the site's
+		// 15-second search interval and make empty searches extremely slow.
+		opts.SearchAttempts = 1
 	}
 	if opts.SearchRetryDelay <= 0 {
 		// The site enforces a 15-second search interval and answers earlier
@@ -124,6 +126,15 @@ func New(opts Options) (*Source, error) {
 }
 
 func (s *Source) Descriptor() crawler.Descriptor { return s.descriptor }
+
+func containsHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *Source) ResolveURL(rawURL string) (crawler.Ref, bool) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
@@ -182,6 +193,9 @@ func (s *Source) Search(ctx context.Context, q crawler.SearchQuery) (crawler.Sea
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 20
+	}
+	if !containsHan(keyword) {
+		return crawler.SearchResult{Page: page}, nil
 	}
 
 	form := url.Values{}
