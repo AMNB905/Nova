@@ -328,13 +328,14 @@ var knownAliases = func() map[string][]string {
 		"刀剑神域":       {"刀剑神域", "Sword Art Online"},
 		"我的青春恋爱物语果然有问题":   {"我的青春恋爱物语果然有问题", "Yahari Ore no Seishun Love Comedy wa Machigatteiru"},
 		"青春猪头少年不会梦到兔女郎学姐": {"青春猪头少年不会梦到兔女郎学姐", "Seishun Buta Yarou", "Rascal Does Not Dream of Bunny Girl Senpai"},
-		"孤独摇滚":     {"孤独摇滚", "Bocchi the Rock!"},
-		"叛逆的鲁路修":   {"叛逆的鲁路修", "Code Geass"},
-		"约会大作战":    {"约会大作战", "Date A Live"},
-		"魔法禁书目录":   {"魔法禁书目录", "A Certain Magical Index"},
-		"某科学的超电磁炮": {"某科学的超电磁炮", "Toaru Kagaku no Railgun"},
-		"一拳超人":     {"一拳超人", "One Punch Man"},
-		"死神":       {"死神", "BLEACH"},
+		"孤独摇滚":       {"孤独摇滚", "Bocchi the Rock!"},
+		"叛逆的鲁路修":     {"叛逆的鲁路修", "Code Geass"},
+		"约会大作战":      {"约会大作战", "Date A Live"},
+		"魔法禁书目录":     {"魔法禁书目录", "A Certain Magical Index"},
+		"某科学的超电磁炮":   {"某科学的超电磁炮", "Toaru Kagaku no Railgun"},
+		"一拳超人":       {"一拳超人", "One Punch Man"},
+		"死神":         {"死神", "BLEACH"},
+		"都重生了谁考公务员啊": {"都重生了谁考公务员啊", "重生高考99天"},
 	}
 	chars := map[string]string{
 		"水源千鹤": "租借女友", "水源千鶴": "租借女友", "水原千鹤": "租借女友", "水原千鶴": "租借女友",
@@ -359,6 +360,8 @@ var knownAliases = func() map[string][]string {
 		"御坂美琴": "魔法禁书目录", "上条当麻": "魔法禁书目录", "一方通行": "魔法禁书目录",
 		"埼玉": "一拳超人", "杰诺斯": "一拳超人",
 		"黑崎一护": "死神", "朽木露琪亚": "死神",
+		"重生高考99天": "都重生了谁考公务员啊", "重生高考九十九天": "都重生了谁考公务员啊",
+		"重生高考99天柳岸花又明": "都重生了谁考公务员啊",
 	}
 	out := make(map[string][]string, len(chars))
 	for name, work := range chars {

@@ -225,6 +225,51 @@ func TestLiveHTTP(t *testing.T) {
 		t.Logf("alias search: items=%d in %.2fs", len(search.Items), time.Since(start).Seconds())
 	})
 
+	// 5b. 出版名/网文名别名搜索：《重生高考99天》原名《都重生了谁考公务员啊》
+	t.Run("alias_novel", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "重生高考99天", "limit": 10, "total_limit": 20,
+		})
+		start := time.Now()
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		var hit *crawler.Book
+		for i := range search.Items {
+			item := &search.Items[i]
+			if strings.Contains(item.Title, "都重生了谁考公务员啊") || strings.Contains(item.Title, "重生高考99天") {
+				hit = item
+				break
+			}
+		}
+		if hit == nil {
+			t.Fatalf("alias_novel search did not surface 都重生了谁考公务员啊: %+v", search.Items)
+		}
+		t.Logf("alias_novel hit: source=%s id=%s title=%s author=%s (%.2fs)", hit.SourceID, hit.ID, hit.Title, hit.Author, time.Since(start).Seconds())
+
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source="+url.QueryEscape(hit.SourceID)+"&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) == 0 {
+			t.Fatalf("book has no chapters: %+v", book)
+		}
+		ch := book.Chapters[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source="+url.QueryEscape(hit.SourceID)+"&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(ch.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		text := strings.TrimSpace(content.Text)
+		if len([]rune(text)) < 200 || countHan(text) < 100 {
+			t.Fatalf("chapter text not readable: runes=%d han=%d text=%q", len([]rune(text)), countHan(text), trimText(text, 120))
+		}
+		t.Logf("alias_novel: %s chapters=%d chapter=%s runes=%d preview=%q", book.Title, len(book.Chapters), content.Chapter.Title, len([]rune(text)), trimText(text, 60))
+	})
+
 	// 6. 书海阁网络小说
 	t.Run("shuhaige", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
