@@ -8,6 +8,7 @@
 //
 //	GET  /mc/api/health                      服务状态（无需凭证）
 //	GET  /mc/api/sources                     已注册的源列表
+//	GET  /mc/api/hot                         热门推荐（热门网络小说 + 热门漫画，缓存 12 小时）
 //	GET|POST /mc/api/search                  聚合搜索（keyword, sources, page, limit, total_limit, concurrency）
 //	GET|POST /mc/api/resolve                 把来源站 URL 解析为 Ref（url）
 //	GET  /mc/api/book                        书籍详情与目录（source, book_id, url）
@@ -200,6 +201,8 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		httpx.OK0(w, map[string]any{"sources": s.svc.Sources()})
+	case "hot":
+		s.handleHot(w, r, method)
 	case "search":
 		s.handleSearch(w, r, method)
 	case "resolve":
