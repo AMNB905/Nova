@@ -177,8 +177,8 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 
 		// 听歌成就（App 账户页 / 他人主页）
 		"profile-privacy":      h.handlePrivacySettings,
-	"playlist-visibility":  h.handlePlaylistVisibility,
-	"profile-stats":        h.handleProfileStats,
+		"playlist-visibility":  h.handlePlaylistVisibility,
+		"profile-stats":        h.handleProfileStats,
 		"profile-stats-public": h.handleProfileStatsPublic,
 
 		// listen together（移植自 Node listen.js）
@@ -193,7 +193,7 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"listen-reorder":       h.listenReorder,
 		"listen-skip":          h.listenSkip,
 		"listen-forcefollow":   h.listenForceFollow,
-	"listen-heartbeat":     h.listenHeartbeat,
+		"listen-heartbeat":     h.listenHeartbeat,
 		"listen-invite":        h.listenInvite,
 		"listen-invite-handle": h.listenInviteHandle,
 		"listen-list":          h.listenList,

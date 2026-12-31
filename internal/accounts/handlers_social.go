@@ -1244,4 +1244,3 @@ func (h *handler) handleVisit(w http.ResponseWriter, r *http.Request) {
 	}
 	h.ok(w, r, map[string]any{"visits": count})
 }
-
