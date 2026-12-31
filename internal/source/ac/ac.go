@@ -24,6 +24,7 @@ import (
 	"ammusic/internal/httpx"
 	"ammusic/internal/security"
 	"ammusic/internal/upstream"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -35,9 +36,10 @@ const (
 )
 
 type server struct {
-	cfg *config.Config
-	d   *deps.Deps
-	up  *upstream.Client
+	cfg    *config.Config
+	d      *deps.Deps
+	up     *upstream.Client
+	flight singleflight.Group
 }
 
 // Register mounts the AniCh module. All endpoints live under /ac/api/.
@@ -96,7 +98,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch sub {
 	case "latest":
-		s.cached(w, r, "latest", 5*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "latest", 10*time.Minute, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/latest", nil)
 			if err != nil {
 				return nil, err
@@ -113,7 +115,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		if q.Get("skip") == "" {
 			q.Set("skip", "0")
 		}
-		s.cached(w, r, "list", 10*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "list", 30*time.Minute, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/list", q)
 			if err != nil {
 				return nil, err
@@ -127,7 +129,7 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q := url.Values{"keyword": {kw}, "skip": {defaultString(r.URL.Query().Get("skip"), "0")}}
-		s.cached(w, r, "search", 10*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "search", 30*time.Minute, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/search", q)
 			if err != nil {
 				return nil, err
@@ -135,22 +137,22 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			return decodeBangumiList(raw)
 		})
 	case "trends":
-		s.passthrough(w, r, "trends", "/bangumi/search_trends", nil, 10*time.Minute)
+		s.passthrough(w, r, "trends", "/bangumi/search_trends", nil, 30*time.Minute)
 	case "autocomplete":
 		kw := strings.TrimSpace(r.URL.Query().Get("keyword"))
 		if kw == "" {
 			httpx.OK0(w, map[string]any{"data": []any{}})
 			return
 		}
-		s.passthrough(w, r, "autocomplete", "/bangumi/autocomplete", url.Values{"keyword": {kw}}, time.Hour)
+		s.passthrough(w, r, "autocomplete", "/bangumi/autocomplete", url.Values{"keyword": {kw}}, 6*time.Hour)
 	case "tag":
 		q := url.Values{
 			"type": {defaultString(r.URL.Query().Get("type"), "genre")},
 			"skip": {defaultString(r.URL.Query().Get("skip"), "0")},
 		}
-		s.passthrough(w, r, "tag", "/bangumi/tag", q, time.Hour)
+		s.passthrough(w, r, "tag", "/bangumi/tag", q, 12*time.Hour)
 	case "calendar":
-		s.passthrough(w, r, "calendar", "/bangumi/calendar", nil, 30*time.Minute)
+		s.passthrough(w, r, "calendar", "/bangumi/calendar", nil, time.Hour)
 	default:
 		if !strings.HasPrefix(sub, "bangumi/") {
 			httpx.Fail(w, http.StatusNotFound, "unknown endpoint")
@@ -175,9 +177,9 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 
 	switch {
 	case len(parts) == 1:
-		s.passthrough(w, r, "detail:"+idStr, "/bangumi/detail/"+idStr, nil, 10*time.Minute)
+		s.passthrough(w, r, "detail:"+idStr, "/bangumi/detail/"+idStr, nil, 2*time.Hour)
 	case len(parts) == 2 && parts[1] == "episodes":
-		s.cached(w, r, "episodes:"+idStr, 30*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "episodes:"+idStr, 2*time.Hour, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/episodes/"+idStr, nil)
 			if err != nil {
 				return nil, err
@@ -185,7 +187,7 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 			return decodeEpisodes(raw)
 		})
 	case len(parts) == 2 && parts[1] == "related":
-		s.cached(w, r, "related:"+idStr, 30*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "related:"+idStr, 2*time.Hour, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/related/"+idStr, nil)
 			if err != nil {
 				return nil, err
@@ -193,7 +195,7 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 			return decodeRelated(raw)
 		})
 	case len(parts) == 2 && parts[1] == "persons":
-		s.cached(w, r, "persons:"+idStr, 30*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "persons:"+idStr, 2*time.Hour, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/persons/"+idStr, nil)
 			if err != nil {
 				return nil, err
@@ -201,7 +203,7 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 			return decodePersons(raw)
 		})
 	case len(parts) == 2 && parts[1] == "characters":
-		s.cached(w, r, "characters:"+idStr, 30*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "characters:"+idStr, 2*time.Hour, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/bangumi/characters/"+idStr, nil)
 			if err != nil {
 				return nil, err
@@ -215,7 +217,7 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 			return
 		}
 		epStr := strconv.Itoa(ep)
-		s.cached(w, r, "vod:"+idStr+":"+epStr, 2*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "vod:"+idStr+":"+epStr, 5*time.Minute, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/vod/"+idStr+"/"+epStr, nil)
 			if err != nil {
 				return nil, err
@@ -229,7 +231,7 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 			"episode": {ep},
 			"skip":    {defaultString(r.URL.Query().Get("skip"), "0")},
 		}
-		s.cached(w, r, "danmaku:"+idStr+":"+ep, 10*time.Minute, func(ctx context.Context) (any, error) {
+		s.cached(w, r, "danmaku:"+idStr+":"+ep, 30*time.Minute, func(ctx context.Context) (any, error) {
 			raw, err := s.get(ctx, "/danmaku", q)
 			if err != nil {
 				return nil, err
@@ -266,22 +268,47 @@ func (s *server) cached(w http.ResponseWriter, r *http.Request, name string, ttl
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
-	defer cancel()
-	data, err := load(ctx)
-	if err != nil {
-		s.fail(w, err)
+	// 同一缓存 key 的并发未命中只放一个请求去上游，其余等结果直接复用，避免同时打开多个页面时重复打上游。
+	type flightResult struct {
+		body []byte
+		err  error
+	}
+	ch := s.flight.DoChan(key, func() (any, error) {
+		if kv != nil {
+			if v, err := kv.Get(context.WithoutCancel(r.Context()), key); err == nil && v != "" {
+				return flightResult{body: []byte(v)}, nil
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 25*time.Second)
+		defer cancel()
+		data, err := load(ctx)
+		if err != nil {
+			return flightResult{err: err}, nil
+		}
+		body, err := json.Marshal(data)
+		if err != nil {
+			return flightResult{err: err}, nil
+		}
+		if kv != nil && len(body) <= acMaxCacheLen {
+			_ = kv.Set(context.WithoutCancel(r.Context()), key, string(body), ttl)
+		}
+		return flightResult{body: body}, nil
+	})
+	select {
+	case <-r.Context().Done():
 		return
+	case res := <-ch:
+		if res.Err != nil {
+			s.fail(w, res.Err)
+			return
+		}
+		fr := res.Val.(flightResult)
+		if fr.err != nil {
+			s.fail(w, fr.err)
+			return
+		}
+		writeRawData(w, fr.body)
 	}
-	body, err := json.Marshal(data)
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, "响应编码失败")
-		return
-	}
-	if kv != nil && len(body) <= acMaxCacheLen {
-		_ = kv.Set(r.Context(), key, string(body), ttl)
-	}
-	writeRawData(w, body)
 }
 
 func writeRawData(w http.ResponseWriter, data []byte) {
