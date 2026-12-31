@@ -1,0 +1,68 @@
+[
+  {
+    "id": "example_novel",
+    "name": "示例小说站",
+    "kind": "novel",
+    "base_url": "https://example.com",
+    "hosts": ["example.com"],
+    "path_prefixes": ["/book/", "/read/"],
+    "headers": {
+      "Referer": "https://example.com/"
+    },
+    "search": {
+      "url_template": "/search?q={query}&page={page}",
+      "item": ".book-item",
+      "title": "a.title",
+      "url": "a.title@href",
+      "author": ".author",
+      "cover": "img.cover@src",
+      "description": ".intro"
+    },
+    "book": {
+      "url_template": "/book/{id}",
+      "title": "h1.book-title",
+      "author": ".book-author",
+      "description": ".book-intro",
+      "cover": "img.book-cover@src",
+      "status": ".book-status",
+      "tags": ".book-tags a",
+      "chapters": {
+        "item": "#chapters li",
+        "title": "a",
+        "url": "a@href",
+        "next": "a.next@href"
+      }
+    },
+    "chapter": {
+      "title": "h1.chapter-title",
+      "text": "#content",
+      "next": "a.next@href"
+    }
+  },
+  {
+    "id": "example_manga",
+    "name": "示例漫画站",
+    "kind": "manga",
+    "base_url": "https://example.com",
+    "hosts": ["example.com"],
+    "path_prefixes": ["/comic/"],
+    "book": {
+      "url_template": "/comic/{id}",
+      "title": "h1.comic-title",
+      "author": ".comic-author",
+      "description": ".comic-intro",
+      "cover": "img.comic-cover@src",
+      "chapters": {
+        "item": "#chapters li",
+        "title": "a",
+        "url": "a@href"
+      }
+    },
+    "chapter": {
+      "title": "h1.chapter-title",
+      "pages": "#images img",
+      "page_attr": "data-src",
+      "next": "a.next@href"
+    }
+  }
+]

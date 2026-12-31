@@ -1,0 +1,215 @@
+package mc
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+
+	"ammusic/internal/cache"
+	"ammusic/internal/config"
+	"ammusic/internal/deps"
+	"ammusic/internal/security"
+	"ammusic/internal/source/mc/crawler"
+)
+
+// TestLiveHTTP 用真实网络源验证并入后的 /mc/api 接口：
+// 热门网络小说（笔趣阁345）、热门漫画（MangaDex）与公版小说（Gutenberg）
+// 都能返回可阅读的正文 / 漫画页面。运行：MC_LIVE=1 go test ./internal/source/mc -run TestLiveHTTP -v
+func TestLiveHTTP(t *testing.T) {
+	if os.Getenv("MC_LIVE") != "1" {
+		t.Skip("set MC_LIVE=1 to hit the live sources")
+	}
+	cfg := config.Default()
+	cfg.RedisAddr = ""
+	cfg.DataDir = t.TempDir()
+	kv := cache.NewMemory()
+	guard := security.NewGuard(cfg.Security, kv)
+	d := &deps.Deps{Cfg: cfg, KV: kv, Guard: guard}
+	mux := http.NewServeMux()
+	Register(mux, d)
+	ticket, sessionKey, _ := guard.IssueTicket(context.Background(), "devhash", "k1", security.Ticket{})
+	e := &testEnv{mux: mux, cfg: cfg, ticket: ticket, sessionKey: sessionKey}
+
+	// 1. sources 列表
+	rec := e.do(t, http.MethodGet, "/mc/api/sources", nil, true)
+	var srcList struct {
+		Sources []crawler.Descriptor `json:"sources"`
+	}
+	if err := json.Unmarshal(decodeEnvelope(t, rec), &srcList); err != nil {
+		t.Fatalf("sources: %v", err)
+	}
+	ids := make([]string, 0, len(srcList.Sources))
+	for _, s := range srcList.Sources {
+		ids = append(ids, s.ID)
+	}
+	t.Logf("sources: %s", strings.Join(ids, ", "))
+	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345"} {
+		found := false
+		for _, id := range ids {
+			if id == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("source %q missing from %v", want, ids)
+		}
+	}
+
+	// 2. 热门网络小说：笔趣阁345
+	t.Run("biquge345", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "我不是戏神", "sources": []string{"biquge345"}, "limit": 5, "total_limit": 5,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("biquge345 search returned no items, errors=%v", search.Errors)
+		}
+		bookHit := search.Items[0]
+		t.Logf("search hit: id=%s title=%s author=%s tags=%v", bookHit.ID, bookHit.Title, bookHit.Author, bookHit.Tags)
+
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=biquge345&book_id="+url.QueryEscape(bookHit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) == 0 || book.Title == "" {
+			t.Fatalf("book has no chapters: %+v", book)
+		}
+		t.Logf("book: %s chapters=%d status=%s", book.Title, len(book.Chapters), book.Status)
+
+		chapter := book.Chapters[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=biquge345&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(chapter.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		text := strings.TrimSpace(content.Text)
+		cjk := countHan(text)
+		if len([]rune(text)) < 200 || cjk < 100 {
+			t.Fatalf("chapter text not readable: runes=%d han=%d text=%q", len([]rune(text)), cjk, trimText(text, 120))
+		}
+		t.Logf("chapter: %s runes=%d han=%d preview=%q", content.Chapter.Title, len([]rune(text)), cjk, trimText(text, 60))
+	})
+
+	// 3. 热门漫画：MangaDex（英文源，章节最多）
+	t.Run("mangadex", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "Chainsaw Man", "sources": []string{"mangadex-en"}, "limit": 5, "total_limit": 5,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("mangadex search returned no items, errors=%v", search.Errors)
+		}
+		mangaHit := search.Items[0]
+		t.Logf("search hit: id=%s title=%s author=%s status=%s", mangaHit.ID, mangaHit.Title, mangaHit.Author, mangaHit.Status)
+
+		start := time.Now()
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=mangadex-en&book_id="+url.QueryEscape(mangaHit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) == 0 {
+			t.Fatalf("manga book has no chapters: %+v", book)
+		}
+		t.Logf("manga: %s chapters=%d (%.1fs)", book.Title, len(book.Chapters), time.Since(start).Seconds())
+
+		// 取中间章节，避免最新章可能刚上传尚未就绪
+		chapter := book.Chapters[len(book.Chapters)/2]
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=mangadex-en&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(chapter.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		if len(content.Pages) == 0 {
+			t.Fatalf("manga chapter has no pages: %+v", content.Chapter)
+		}
+		t.Logf("manga chapter: %s pages=%d first=%s", content.Chapter.Title, len(content.Pages), content.Pages[0].URL)
+
+		// 实际拉取第一页图片，确认可解码为图片而不是占位/错误页
+		liveSvc := buildService(cfg.MC)
+		src, err := liveSvc.Registry.Get("mangadex-en")
+		if err != nil {
+			t.Fatalf("get source: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		img, err := src.FetchPage(ctx, content.Pages[0])
+		if err != nil {
+			t.Fatalf("fetch page: %v", err)
+		}
+		kind := http.DetectContentType(img)
+		if !strings.HasPrefix(kind, "image/") || len(img) < 4096 {
+			t.Fatalf("page payload not an image: %s %d bytes", kind, len(img))
+		}
+		t.Logf("first page image: %s %d bytes", kind, len(img))
+	})
+
+	// 4. 公版小说：Project Gutenberg
+	t.Run("gutenberg", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "Pride and Prejudice", "sources": []string{"gutenberg"}, "limit": 5, "total_limit": 3,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("gutenberg search returned no items, errors=%v", search.Errors)
+		}
+		hit := search.Items[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=gutenberg&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) == 0 {
+			t.Fatalf("gutenberg book has no chapters: %+v", book)
+		}
+		ch := book.Chapters[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=gutenberg&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(ch.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		text := strings.TrimSpace(content.Text)
+		if len(text) < 1000 {
+			t.Fatalf("gutenberg text too short: %d runes", len([]rune(text)))
+		}
+		t.Logf("gutenberg: %s (%s) chapter=%s runes=%d", book.Title, book.Author, content.Chapter.Title, len([]rune(text)))
+	})
+}
+
+func countHan(s string) int {
+	n := 0
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			n++
+		}
+	}
+	return n
+}
+
+func trimText(s string, max int) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " / ")
+	r := []rune(s)
+	if len(r) > max {
+		return string(r[:max])
+	}
+	return s
+}

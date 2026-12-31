@@ -55,6 +55,9 @@ type Config struct {
 	// Anich 是影视（AniCh 番剧）源的可选覆盖配置。
 	Anich AnichConfig `json:"anich"`
 
+	// MC 是网络小说/漫画抓取模块（/mc/api）的配置。
+	MC MediaCrawlerConfig `json:"mc"`
+
 	QQCookie string `json:"qqCookie"`
 	WYCookie string `json:"wyCookie"`
 
@@ -169,6 +172,22 @@ type AnichConfig struct {
 	BaseURL string `json:"baseUrl"`
 }
 
+// MediaCrawlerConfig 是网络小说/漫画抓取模块（/mc/api）的配置。
+// 内置来源：MangaDex（漫画）、Project Gutenberg（公版小说）、笔趣阁345（网络小说）；
+// RulesFile 可额外加载 JSON 规则源。
+type MediaCrawlerConfig struct {
+	// MangaDexLanguages 如 ["en","zh-hk"] 或 ["all"]；空数组关闭 MangaDex。
+	MangaDexLanguages      []string `json:"mangadexLanguages"`
+	MangaDexDataSaver      bool     `json:"mangadexDataSaver"`
+	Biquge345              bool     `json:"biquge345"`
+	Gutenberg              bool     `json:"gutenberg"`
+	GutenbergSplitChapters bool     `json:"gutenbergSplitChapters"`
+	Demo                   bool     `json:"demo"`
+	RulesFile              string   `json:"rulesFile"`
+	// DownloadDir 留空时使用 <dataDir>/mc/downloads。
+	DownloadDir string `json:"downloadDir"`
+}
+
 type SYConfig struct {
 	QQCookie string `json:"qqCookie"`
 	WYCookie string `json:"wyCookie"`
@@ -252,6 +271,12 @@ func Default() *Config {
 			CloudLibrary:               true,
 			Downloads:                  true,
 		},
+		MC: MediaCrawlerConfig{
+			MangaDexLanguages: []string{"en", "zh-hk"},
+			MangaDexDataSaver: true,
+			Biquge345:         true,
+			Gutenberg:         true,
+		},
 		System: SystemConfig{AdminPassword: ""},
 		XK: XKConfig{
 			DataDir:    "data/xk",
@@ -310,6 +335,18 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 	env(&cfg.Accounts.APIBaseURL, "ACCOUNTS_API_BASE_URL")
 	env(&cfg.Accounts.LegacyDir, "AM_LEGACY_ACCOUNTS_DIR")
 	env(&cfg.Anich.BaseURL, "ANICH_BASE_URL")
+
+	if v := os.Getenv("MC_MANGADEX_LANGUAGES"); v != "" {
+		cfg.MC.MangaDexLanguages = splitCSV(v)
+	}
+	envBool(&cfg.MC.MangaDexDataSaver, "MC_MANGADEX_DATA_SAVER")
+	envBool(&cfg.MC.Biquge345, "MC_BIQUGE345")
+	envBool(&cfg.MC.Gutenberg, "MC_GUTENBERG")
+	envBool(&cfg.MC.GutenbergSplitChapters, "MC_GUTENBERG_SPLIT")
+	envBool(&cfg.MC.Demo, "MC_DEMO")
+	env(&cfg.MC.RulesFile, "MC_RULES_FILE")
+	env(&cfg.MC.DownloadDir, "MC_DOWNLOAD_DIR")
+	cfg.MC.MangaDexLanguages = NormalizeLanguages(cfg.MC.MangaDexLanguages)
 
 	env(&cfg.Qishui.SignerURL, "QISHUI_SIGNER_URL")
 	env(&cfg.Qishui.SignerToken, "QISHUI_SIGNER_TOKEN")
@@ -427,6 +464,44 @@ func envInt64(dst *int64, name string) {
 			*dst = n
 		}
 	}
+}
+
+func envBool(dst *bool, name string) {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
+	if v == "" {
+		return
+	}
+	switch v {
+	case "1", "true", "yes", "on":
+		*dst = true
+	case "0", "false", "no", "off":
+		*dst = false
+	}
+}
+
+// NormalizeLanguages cleans MangaDex language codes; "all" expands to every
+// hosted language, "none"/"off" disables the source.
+func NormalizeLanguages(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		lang := strings.ToLower(strings.TrimSpace(raw))
+		if lang == "" {
+			continue
+		}
+		if lang == "none" || lang == "off" || lang == "disabled" {
+			return nil
+		}
+		if lang == "all" {
+			return []string{"all"}
+		}
+		if _, ok := seen[lang]; ok {
+			continue
+		}
+		seen[lang] = struct{}{}
+		out = append(out, lang)
+	}
+	return out
 }
 
 func splitCSV(s string) []string {

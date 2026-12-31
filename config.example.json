@@ -78,6 +78,16 @@
   "anich": {
     "baseUrl": ""
   },
+  "mc": {
+    "mangadexLanguages": ["en", "zh-hk"],
+    "mangadexDataSaver": true,
+    "biquge345": true,
+    "gutenberg": true,
+    "gutenbergSplitChapters": false,
+    "demo": false,
+    "rulesFile": "",
+    "downloadDir": ""
+  },
   "accounts": {
     "apiBaseUrl": "",
     "announcementRefreshMinutes": 10,
