@@ -20,7 +20,17 @@
   textarea { min-height: 68px; resize: vertical; }
   button { padding: 7px 14px; border-radius: 6px; border: 1px solid #165dff; background: #165dff; color: #fff; cursor: pointer; }
   button.ghost { background: #fff; color: #165dff; }
+  button.small { padding: 4px 8px; font-size: 12px; }
+  button.danger { background: #cb2634; border-color: #cb2634; }
+  button.ghost.danger { background: #fff; color: #cb2634; border-color: #f53f3f; }
   button:disabled { opacity: .55; cursor: default; }
+  input[readonly] { background: #f7f8fa; color: #86909c; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .notice-title { font-weight: 600; }
+  .notice-content { margin-top: 2px; max-width: 360px; white-space: pre-wrap; word-break: break-word; color: #86909c; font-size: 12px; }
+  .notice-msg { align-self: center; }
+  .status-on { color: #16803c; font-weight: 600; }
+  .status-off { color: #86909c; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
   .row > label { flex: 1 1 180px; display: block; font-size: 12px; color: #4e5969; }
   .row > label span { display: block; margin-bottom: 4px; }
@@ -57,6 +67,9 @@
     .perf-card.alert b,.perf-health.warn { color:#ff7875; }
     .perf-health.ok { color:#73d13d; }
     input[type=text],input[type=password],input[type=number],textarea,select { background:#14161a; color:#e5e6eb; border-color:#4e5969; }
+    input[readonly] { background:#14161a; }
+    button.ghost { background:#1d2129; }
+    button.ghost.danger { background:#1d2129; color:#ff7875; border-color:#a61d24; }
     pre { background:#14161a; border-color:#353a45; }
     th,td { border-color:#353a45; }
     .muted,.row>label,.card span,.perf-card span,th { color:#a9b0bc; }
@@ -112,11 +125,12 @@
     </section>
 
     <section id="notices" class="hidden">
-      <h2>公告</h2>
+      <h2>公告管理</h2>
       <div class="row">
-        <label><span>ID（0 = 新增）</span><input type="number" id="nId" value="0"></label>
+        <label><span>编辑 ID（0 = 新增）</span><input type="number" id="nId" value="0" readonly></label>
         <label><span>标题</span><input type="text" id="nTitle"></label>
-        <label><span>类型 1/2/3</span><input type="number" id="nType" value="1"></label>
+        <label><span>类型 1/2/3</span><input type="number" id="nType" value="1" min="1"></label>
+        <label><span>状态</span><select id="nEnabled"><option value="1">启用</option><option value="0">停用</option></select></label>
         <label><span>排序</span><input type="number" id="nSort" value="0"></label>
         <label><span>开始时间</span><input type="text" id="nStart" placeholder="2026-01-01 00:00:00"></label>
         <label><span>结束时间</span><input type="text" id="nEnd" placeholder="留空为长期"></label>
@@ -125,8 +139,19 @@
         <label><span>正文</span><textarea id="nContent"></textarea></label>
         <label><span>链接</span><input type="text" id="nLink"></label>
       </div>
-      <div class="row"><button id="nSave">保存公告</button><button class="ghost" id="nReload">刷新列表</button></div>
-      <pre id="noticesRaw"></pre>
+      <div class="row">
+        <button id="nSave" type="button">保存公告</button>
+        <button class="ghost hidden" id="nCancel" type="button">取消编辑</button>
+        <button class="ghost" id="nReload" type="button">刷新列表</button>
+        <span class="muted notice-msg" id="nMsg" role="status"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>标题 / 内容</th><th>类型</th><th>状态</th><th>生效时间</th><th>排序</th><th>更新时间</th><th>操作</th></tr></thead>
+          <tbody id="nList"><tr><td colspan="8" class="muted">暂无公告</td></tr></tbody>
+        </table>
+      </div>
+      <details style="margin-top:10px"><summary class="muted">最近一次接口返回</summary><pre id="noticesRaw" style="margin-top:8px"></pre></details>
     </section>
 
     <section id="release" class="hidden">
@@ -454,6 +479,7 @@
     });
     if (location.hash !== "#" + name) { history.replaceState(null, "", "#" + name); }
     if (perfTimer) { clearInterval(perfTimer); perfTimer = 0; }
+    if (name === "notices" && token) { loadNotices(); }
     if (name === "performance" && token) {
       refreshPerformance();
       perfTimer = setInterval(refreshPerformance, 10000);
@@ -466,17 +492,135 @@
     b.onclick = function () { activateTab(t[0]); };
     tabsBox.appendChild(b);
   });
-  $("nReload").onclick = function () { api("list", { method: "GET" }).then(function (r) { show("noticesRaw", r); }); };
+  function noticeMsg(text) { $("nMsg").textContent = text || ""; }
+  function noticeReset() {
+    $("nId").value = 0; $("nTitle").value = ""; $("nType").value = 1;
+    $("nEnabled").value = "1"; $("nSort").value = 0;
+    $("nStart").value = ""; $("nEnd").value = ""; $("nContent").value = ""; $("nLink").value = "";
+    $("nCancel").classList.add("hidden");
+    $("nSave").textContent = "保存公告";
+  }
+  function noticeEdit(n) {
+    $("nId").value = n.id; $("nTitle").value = n.title || ""; $("nContent").value = n.content || "";
+    $("nLink").value = n.link || ""; $("nType").value = n.type || 1; $("nSort").value = n.sort || 0;
+    $("nStart").value = n.startAt || ""; $("nEnd").value = n.endAt || "";
+    $("nEnabled").value = n.enabled ? "1" : "0";
+    $("nCancel").classList.remove("hidden");
+    $("nSave").textContent = "保存修改";
+    noticeMsg("正在编辑公告 #" + n.id);
+    $("notices").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function renderNotices(r) {
+    var items = (r && r.items) || [];
+    var body = $("nList"); body.textContent = "";
+    if (!items.length) {
+      var empty = document.createElement("tr"), emptyCell = document.createElement("td");
+      emptyCell.colSpan = 8; emptyCell.className = "muted"; emptyCell.textContent = "暂无公告";
+      empty.appendChild(emptyCell); body.appendChild(empty); return;
+    }
+    items.forEach(function (n, index) {
+      var tr = document.createElement("tr");
+      function cell(text, cls) {
+        var td = document.createElement("td");
+        td.textContent = text == null ? "" : String(text);
+        if (cls) { td.className = cls; }
+        tr.appendChild(td);
+        return td;
+      }
+      cell(n.id, "num");
+      var titleCell = document.createElement("td");
+      var title = document.createElement("div"); title.className = "notice-title";
+      title.textContent = n.title || "（无标题）"; titleCell.appendChild(title);
+      if (n.content) {
+        var content = document.createElement("div"); content.className = "notice-content";
+        content.textContent = n.content.length > 120 ? n.content.slice(0, 120) + "…" : n.content;
+        titleCell.appendChild(content);
+      }
+      if (n.link) {
+        var link = document.createElement("div"); link.className = "muted";
+        link.textContent = "链接：" + n.link; titleCell.appendChild(link);
+      }
+      tr.appendChild(titleCell);
+      cell(n.type || 1, "num");
+      var statusCell = document.createElement("td");
+      var status = document.createElement("span");
+      status.className = n.enabled ? "status-on" : "status-off";
+      status.textContent = n.enabled ? "启用" : "停用";
+      statusCell.appendChild(status); tr.appendChild(statusCell);
+      cell((n.startAt || "立即") + " ~ " + (n.endAt || "长期"), "muted");
+      cell(n.sort, "num");
+      cell(n.updatedAt || "", "muted");
+      var actionCell = document.createElement("td");
+      var actions = document.createElement("div"); actions.className = "actions";
+      function addButton(text, cls, handler, disabled) {
+        var button = document.createElement("button");
+        button.type = "button"; button.className = "small " + (cls || "");
+        button.textContent = text; button.disabled = !!disabled;
+        button.onclick = handler; actions.appendChild(button); return button;
+      }
+      addButton("编辑", "ghost", function () { noticeEdit(n); });
+      addButton(n.enabled ? "停用" : "启用", "ghost", function () {
+        noticeAction("toggle", { id: n.id, enabled: !n.enabled },
+          n.enabled ? "已停用公告 #" + n.id : "已启用公告 #" + n.id);
+      });
+      addButton("上移", "ghost", function () {
+        noticeAction("reorder", { id: n.id, direction: "up" }, "公告已上移");
+      }, index === 0);
+      addButton("下移", "ghost", function () {
+        noticeAction("reorder", { id: n.id, direction: "down" }, "公告已下移");
+      }, index === items.length - 1);
+      addButton("删除", "ghost danger", function () { noticeDelete(n); });
+      actionCell.appendChild(actions); tr.appendChild(actionCell);
+      body.appendChild(tr);
+    });
+  }
+  function loadNotices() {
+    return api("list", { method: "GET" }).then(function (r) {
+      show("noticesRaw", r);
+      if (r.code === 0) { renderNotices(r); }
+      else { noticeMsg(r.message || "加载公告失败"); }
+      return r;
+    }).catch(function () { noticeMsg("加载公告失败，请检查服务连接"); });
+  }
+  function noticeAction(action, body, okText, deletedId) {
+    noticeMsg("处理中…");
+    api(action, { method: "POST", body: body }).then(function (r) {
+      show("noticesRaw", r);
+      if (r.code === 0) {
+        if (deletedId && Number($("nId").value) === Number(deletedId)) { noticeReset(); }
+        noticeMsg(r.message || okText || "操作成功");
+        return loadNotices();
+      }
+      noticeMsg(r.message || "操作失败");
+      if (String(r.message || "").indexOf("公告不存在") >= 0) { return loadNotices(); }
+    }).catch(function () { noticeMsg("请求失败，请检查服务连接"); });
+  }
+  function noticeDelete(n) {
+    if (!window.confirm("确定删除公告 #" + n.id + "「" + (n.title || "") + "」吗？删除后不可恢复。")) { return; }
+    noticeAction("delete", { id: n.id }, "已删除公告 #" + n.id, n.id);
+  }
+  $("nReload").onclick = function () { noticeMsg(""); loadNotices(); };
+  $("nCancel").onclick = function () { noticeReset(); noticeMsg("已取消编辑"); };
   $("nSave").onclick = function () {
     var t = $("nTitle").value.trim();
-    if (!t) { show("noticesRaw", { code: 400, message: "标题不能为空" }); return; }
+    if (!t) { noticeMsg("标题不能为空"); return; }
+    noticeMsg("保存中…");
     api("save", { method: "POST", body: {
       id: Number($("nId").value || 0), title: t, content: $("nContent").value.trim(),
       link: $("nLink").value.trim(), type: Number($("nType").value || 1),
-      enabled: true, startAt: $("nStart").value.trim(), endAt: $("nEnd").value.trim(),
+      enabled: $("nEnabled").value === "1", startAt: $("nStart").value.trim(), endAt: $("nEnd").value.trim(),
       sort: Number($("nSort").value || 0)
-    }}).then(function (r) { show("noticesRaw", r); });
+    }}).then(function (r) {
+      show("noticesRaw", r);
+      if (r.code === 0) {
+        noticeMsg(r.message || "保存成功");
+        noticeReset();
+        return loadNotices();
+      }
+      noticeMsg(r.message || "保存失败");
+    }).catch(function () { noticeMsg("保存失败，请检查服务连接"); });
   };
+  noticeReset();
 
   $("rReload").onclick = function () {
     api("release", { method: "GET" }).then(function (r) {

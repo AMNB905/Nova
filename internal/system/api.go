@@ -530,9 +530,13 @@ func (s *srv) actionAdminToggle(w http.ResponseWriter, r *http.Request) {
 func (s *srv) actionAdminDelete(w http.ResponseWriter, r *http.Request) {
 	body := jsonBody(r)
 	id := toInt(body["id"])
-	version, _, err := s.deleteNotice(r.Context(), id)
+	version, ok, err := s.deleteNotice(r.Context(), id)
 	if err != nil {
 		writeCode(w, http.StatusInternalServerError, 500, err.Error())
+		return
+	}
+	if !ok {
+		writeCode(w, http.StatusOK, 404, "公告不存在")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "已删除", "version": version})
