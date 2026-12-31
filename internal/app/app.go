@@ -26,6 +26,7 @@ import (
 	"ammusic/internal/quality"
 	"ammusic/internal/rooms"
 	"ammusic/internal/security"
+	"ammusic/internal/source/ac"
 	"ammusic/internal/source/bd"
 	"ammusic/internal/source/kg"
 	"ammusic/internal/source/qq"
@@ -118,6 +119,8 @@ func (a *App) routes(ctx context.Context) {
 		{"sy", sy.Register},
 		{"xk", xk.Register},
 		{"sv", sv.Register},
+		// 影视（AniCh 番剧解析）模块，见 internal/source/ac 与 C:\default-workspace\anich
+		{"ac", ac.Register},
 		// 逆向服务（C:\逆向 的 netease-api / qqmusic-api）转发，见 internal/source/rev
 		{"rev", rev.Register},
 		{"rooms", func(m *http.ServeMux, d *deps.Deps) {

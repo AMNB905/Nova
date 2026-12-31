@@ -71,6 +71,13 @@
     "qqCookie": "",
     "wyCookie": ""
   },
+  "rev": {
+    "netease": "",
+    "qqmusic": ""
+  },
+  "anich": {
+    "baseUrl": ""
+  },
   "accounts": {
     "apiBaseUrl": "",
     "announcementRefreshMinutes": 10,

@@ -52,6 +52,9 @@ type Config struct {
 	// Rev 是逆向服务（netease-api / qqmusic-api）的地址。
 	Rev RevConfig `json:"rev"`
 
+	// Anich 是影视（AniCh 番剧）源的可选覆盖配置。
+	Anich AnichConfig `json:"anich"`
+
 	QQCookie string `json:"qqCookie"`
 	WYCookie string `json:"wyCookie"`
 
@@ -158,6 +161,12 @@ type KugouConfig struct {
 type RevConfig struct {
 	Netease string `json:"netease"` // 例 http://127.0.0.1:18090
 	QQMusic string `json:"qqmusic"` // 例 http://127.0.0.1:8080
+}
+
+// AnichConfig 是影视（AniCh）模块的可选配置。baseUrl 留空时使用内置上游
+// https://anich.sends.eu.org，并通过 GET /check/api 自动发现备用线路。
+type AnichConfig struct {
+	BaseURL string `json:"baseUrl"`
 }
 
 type SYConfig struct {
@@ -300,6 +309,7 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 	env(&cfg.XK.RefreshKey, "XK_REFRESH_KEY")
 	env(&cfg.Accounts.APIBaseURL, "ACCOUNTS_API_BASE_URL")
 	env(&cfg.Accounts.LegacyDir, "AM_LEGACY_ACCOUNTS_DIR")
+	env(&cfg.Anich.BaseURL, "ANICH_BASE_URL")
 
 	env(&cfg.Qishui.SignerURL, "QISHUI_SIGNER_URL")
 	env(&cfg.Qishui.SignerToken, "QISHUI_SIGNER_TOKEN")
