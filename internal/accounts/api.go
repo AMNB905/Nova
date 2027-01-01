@@ -181,6 +181,10 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		"profile-stats":        h.handleProfileStats,
 		"profile-stats-public": h.handleProfileStatsPublic,
 
+		// 听歌统计明细云端备份（重装/换机登录后恢复）
+		"listen-stats":        h.handleListeningStatsList,
+		"listen-stats-upload": h.handleListeningStatsUpload,
+
 		// listen together（移植自 Node listen.js）
 		"listen-create":        h.listenCreate,
 		"listen-join":          h.listenJoin,

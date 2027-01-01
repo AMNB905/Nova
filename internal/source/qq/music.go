@@ -706,9 +706,15 @@ type lyricBody struct {
 	Request lyricReq  `json:"request"`
 }
 
-func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (string, error) {
+type qqLyricBundle struct {
+	Original    string
+	Translation string
+	Roman       string
+}
+
+func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (qqLyricBundle, error) {
 	if song.Source != "qq" {
-		return "", errParse("source mismatch")
+		return qqLyricBundle{}, errParse("source mismatch")
 	}
 	songMID := song.ID
 	if v := song.extraStr("songmid"); v != "" {
@@ -738,7 +744,7 @@ func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (st
 		}
 	}
 	if songID == 0 {
-		return "", errParse("qq song id not found")
+		return qqLyricBundle{}, errParse("qq song id not found")
 	}
 
 	payload := jsonBody(lyricBody{
@@ -781,19 +787,19 @@ func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (st
 	setCookieHeader(headers, cookieStr)
 	body, err := s.post(ctx, "https://u.y.qq.com/cgi-bin/musicu.fcg", payload, headers)
 	if err != nil {
-		return "", err
+		return qqLyricBundle{}, err
 	}
 	resp, ok := decodeObj(body)
 	if !ok {
-		return "", errParse("qq lyric json parse error")
+		return qqLyricBundle{}, errParse("qq lyric json parse error")
 	}
 	reqNode := jobj(resp.get("request"))
 	if jint(jissetDefault(resp.get("code"), -1)) != 0 || jint(jissetDefault(reqNode.get("code"), -1)) != 0 {
-		return "", errParse("qq lyric api error code: " + phpStrDefault(resp.get("code"), "?") + "/" + phpStrDefault(reqNode.get("code"), "?"))
+		return qqLyricBundle{}, errParse("qq lyric api error code: " + phpStrDefault(resp.get("code"), "?") + "/" + phpStrDefault(reqNode.get("code"), "?"))
 	}
 	dataNode := jobj(reqNode.get("data"))
 	if jempty(dataNode.get("lyric")) {
-		return "", errParse("lyric is empty or not found")
+		return qqLyricBundle{}, errParse("lyric is empty or not found")
 	}
 
 	tags := map[string]string{
@@ -830,9 +836,20 @@ func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (st
 		data[item.key] = qrcData
 	}
 	if len(data["orig"]) == 0 {
-		return "", errParse("lyric is empty or qrc decrypt failed")
+		return qqLyricBundle{}, errParse("lyric is empty or qrc decrypt failed")
 	}
-	return convertVerbatimLRC(tags, data, defaultDisplayOrder()), nil
+	// 原词、翻译、罗马音分字段返回：旧客户端继续读 data 里的原词，
+	// 新客户端按开关把翻译作为副行显示，不再把三种语言混成一份 LRC。
+	bundle := qqLyricBundle{
+		Original: convertVerbatimLRC(tags, data, []string{"orig"}),
+	}
+	if len(data["ts"]) > 0 {
+		bundle.Translation = convertVerbatimLRC(tags, data, []string{"ts"})
+	}
+	if len(data["roma"]) > 0 {
+		bundle.Roman = convertVerbatimLRC(tags, data, []string{"roma"})
+	}
+	return bundle, nil
 }
 
 func (s *server) isVipAccount(ctx context.Context, cookieStr string) (bool, error) {

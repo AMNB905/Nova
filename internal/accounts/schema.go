@@ -277,4 +277,19 @@ var schemaStatements = []string{
 		updated_at DATETIME(3) NOT NULL,
 		PRIMARY KEY (uid, provider)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+	`CREATE TABLE IF NOT EXISTS listen_stats (
+		uid VARCHAR(64) NOT NULL,
+		day_key CHAR(10) NOT NULL,
+		hour TINYINT NOT NULL,
+		song_key VARCHAR(255) NOT NULL,
+		title VARCHAR(255) NOT NULL DEFAULT '',
+		artist VARCHAR(255) NOT NULL DEFAULT '',
+		album VARCHAR(255) NOT NULL DEFAULT '',
+		cover_url VARCHAR(1024) NOT NULL DEFAULT '',
+		duration_ms BIGINT NOT NULL DEFAULT 0,
+		last_played_at BIGINT NOT NULL DEFAULT 0,
+		PRIMARY KEY (uid, day_key, hour, song_key),
+		KEY idx_listen_stats_uid_day (uid, day_key)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 }

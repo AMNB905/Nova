@@ -428,7 +428,15 @@ func (s *server) handleLyric(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, 500, err.Error())
 		return
 	}
-	httpx.OK0(w, lyric)
+	// 兼容旧版客户端的 {code, data: "<LRC>"} 口径，额外附带结构化多语歌词。
+	payload := map[string]any{"code": 0, "data": lyric.Original}
+	if lyric.Translation != "" {
+		payload["translationLrc"] = lyric.Translation
+	}
+	if lyric.Roman != "" {
+		payload["romanLrc"] = lyric.Roman
+	}
+	httpx.JSON(w, http.StatusOK, payload)
 }
 
 func (s *server) handleCover(w http.ResponseWriter, r *http.Request) {
