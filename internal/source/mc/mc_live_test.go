@@ -49,7 +49,7 @@ func TestLiveHTTP(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	t.Logf("sources: %s", strings.Join(ids, ", "))
-	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "shuhaige", "biquge5", "xshuquge"} {
+	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "shuhaige", "biquge5", "xshuquge", "sudugu"} {
 		found := false
 		for _, id := range ids {
 			if id == want {
@@ -400,6 +400,52 @@ func TestLiveHTTP(t *testing.T) {
 			t.Fatalf("mangacopy page not an image: %s %d bytes", kind, len(img))
 		}
 		t.Logf("mangacopy: %s chapters=%d chapter=%s pages=%d first=%s %d bytes", book.Title, len(book.Chapters), content.Chapter.Title, len(content.Pages), kind, len(img))
+	})
+
+	// 8. 速读谷：多页分页章节合并为完整正文
+	t.Run("sudugu", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "重生高考前99天", "sources": []string{"sudugu"}, "limit": 5, "total_limit": 5,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("sudugu search returned no items, errors=%v", search.Errors)
+		}
+		hit := search.Items[0]
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=sudugu&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		var target crawler.Chapter
+		for _, ch := range book.Chapters {
+			if strings.Contains(ch.Title, "选调生") {
+				target = ch
+				break
+			}
+		}
+		if target.ID == "" {
+			t.Fatalf("sudugu book %s (%d chapters) missing 选调生 chapter", book.Title, len(book.Chapters))
+		}
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=sudugu&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(target.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		text := strings.TrimSpace(content.Text)
+		if len([]rune(text)) < 2500 || !strings.Contains(text, "柚米2的手机发布会") {
+			t.Fatalf("sudugu merged chapter not complete: runes=%d preview=%q", len([]rune(text)), trimText(text, 160))
+		}
+		for _, junk := range []string{"朱元璋", "周启良", "洛零", "花轻言", "陈祖义"} {
+			if strings.Contains(text, junk) {
+				t.Fatalf("sudugu chapter contains anti-theft junk %q", junk)
+			}
+		}
+		t.Logf("sudugu: %s chapters=%d chapter=%s runes=%d tail=%q", book.Title, len(book.Chapters), content.Chapter.Title, len([]rune(text)), trimText(text[len(text)-90:], 90))
 	})
 }
 

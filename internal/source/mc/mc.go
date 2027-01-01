@@ -2,7 +2,7 @@
 //
 // 路由前缀 /mc/api/，除 /mc/api/health 外都需要设备凭证（与 ac、qq 等模块一致）。
 // 抓取源：MangaDex / CopyManga（漫画）、Project Gutenberg（公版小说）、
-// 笔趣阁345 / 书海阁 / 笔趣阁5 / 书趣阁（网络小说）、可选的 JSON 规则源，以及仅供测试的 demo 源。
+// 笔趣阁345 / 书海阁 / 笔趣阁5 / 书趣阁 / 速读谷（网络小说）、可选的 JSON 规则源，以及仅供测试的 demo 源。
 //
 // 端点：
 //
@@ -49,6 +49,7 @@ import (
 	"ammusic/internal/source/mc/mangadex"
 	"ammusic/internal/source/mc/rulesource"
 	"ammusic/internal/source/mc/shuhaige"
+	"ammusic/internal/source/mc/sudugu"
 	"ammusic/internal/source/mc/xshuquge"
 	"golang.org/x/sync/singleflight"
 )
@@ -182,6 +183,14 @@ func buildService(mc config.MediaCrawlerConfig) *crawler.Service {
 		src, err := xshuquge.New(xshuquge.Options{Client: client})
 		if err != nil {
 			slog.Warn("mc source build failed", "source", "xshuquge", "err", err)
+		} else {
+			register(src)
+		}
+	}
+	if mc.Sudugu {
+		src, err := sudugu.New(sudugu.Options{Client: client})
+		if err != nil {
+			slog.Warn("mc source build failed", "source", "sudugu", "err", err)
 		} else {
 			register(src)
 		}
@@ -491,11 +500,13 @@ func rankSearchResponse(resp crawler.SearchResponse, original string, aliases []
 	return resp
 }
 
-// sourceTieBreak orders equally relevant results. 书趣阁 keeps full numbered
-// catalogs (including long serials whose earlier mirrors lose chapters), so
-// its exact-title hit should be presented before less complete mirrors.
+// sourceTieBreak orders equally relevant results. 速读谷 has clean, complete
+// multi-page chapter text for the newest serials; 书趣阁 keeps complete numbered
+// catalogs for long serials whose mirrors lose chapters.
 func sourceTieBreak(sourceID string) int {
 	switch sourceID {
+	case "sudugu":
+		return 30
 	case "xshuquge":
 		return 20
 	default:

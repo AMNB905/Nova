@@ -174,7 +174,7 @@ type AnichConfig struct {
 
 // MediaCrawlerConfig 是网络小说/漫画抓取模块（/mc/api）的配置。
 // 内置来源：MangaDex（漫画）、CopyManga（漫画）、Project Gutenberg（公版小说）、
-// 笔趣阁345 / 书海阁 / 笔趣阁5 / 书趣阁（网络小说）；RulesFile 可额外加载 JSON 规则源。
+// 笔趣阁345 / 书海阁 / 笔趣阁5 / 书趣阁 / 速读谷（网络小说）；RulesFile 可额外加载 JSON 规则源。
 type MediaCrawlerConfig struct {
 	// MangaDexLanguages 如 ["en","zh-hk"] 或 ["all"]；空数组关闭 MangaDex。
 	MangaDexLanguages      []string `json:"mangadexLanguages"`
@@ -184,6 +184,7 @@ type MediaCrawlerConfig struct {
 	Shuhaige               bool     `json:"shuhaige"`
 	Biquge5                bool     `json:"biquge5"`
 	Xshuquge               bool     `json:"xshuquge"`
+	Sudugu                 bool     `json:"sudugu"`
 	QueryAlias             bool     `json:"queryAlias"`
 	Gutenberg              bool     `json:"gutenberg"`
 	GutenbergSplitChapters bool     `json:"gutenbergSplitChapters"`
@@ -284,6 +285,7 @@ func Default() *Config {
 			Shuhaige:          true,
 			Biquge5:           true,
 			Xshuquge:          true,
+			Sudugu:            true,
 			QueryAlias:        true,
 			Gutenberg:         true,
 		},
@@ -355,6 +357,7 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 	envBool(&cfg.MC.Shuhaige, "MC_SHUHAIGE")
 	envBool(&cfg.MC.Biquge5, "MC_BIQUGE5")
 	envBool(&cfg.MC.Xshuquge, "MC_XSHUQUGE")
+	envBool(&cfg.MC.Sudugu, "MC_SUDUGU")
 	envBool(&cfg.MC.QueryAlias, "MC_QUERY_ALIAS")
 	envBool(&cfg.MC.Gutenberg, "MC_GUTENBERG")
 	envBool(&cfg.MC.GutenbergSplitChapters, "MC_GUTENBERG_SPLIT")
