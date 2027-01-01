@@ -342,18 +342,12 @@ type wikiSongOut struct {
 	HTML      string            `json:"html,omitempty"`
 }
 
-func (s *server) handleWiki(w http.ResponseWriter, r *http.Request) {
-	mid := strings.TrimSpace(httpx.Q(r, "mid"))
-	if mid == "" {
-		httpx.Fail(w, 400, "缺少 songmid")
-		return
-	}
-	data, err := s.discoverCall(r.Context(), s.cookieText(r.Context()), moduleQQSongInfo, methodQQGetSongDetail, map[string]any{
+func (s *server) fetchWikiSong(ctx context.Context, cookieStr, mid string) (wikiSongOut, error) {
+	data, err := s.discoverCall(ctx, cookieStr, moduleQQSongInfo, methodQQGetSongDetail, map[string]any{
 		"songMid": mid,
 	})
 	if err != nil {
-		httpx.Fail(w, 502, "qq 百科失败："+err.Error())
-		return
+		return wikiSongOut{}, err
 	}
 	var d struct {
 		Basic struct {
@@ -383,8 +377,7 @@ func (s *server) handleWiki(w http.ResponseWriter, r *http.Request) {
 		} `json:"songAuthor"`
 	}
 	if err := json.Unmarshal(data, &d); err != nil {
-		httpx.Fail(w, 502, "qq 百科解析失败："+err.Error())
-		return
+		return wikiSongOut{}, err
 	}
 	out := wikiSongOut{
 		Mid:       mid,
@@ -418,6 +411,20 @@ func (s *server) handleWiki(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(sg.Name) != "" {
 			out.Singers = append(out.Singers, sg.Name)
 		}
+	}
+	return out, nil
+}
+
+func (s *server) handleWiki(w http.ResponseWriter, r *http.Request) {
+	mid := strings.TrimSpace(httpx.Q(r, "mid"))
+	if mid == "" {
+		httpx.Fail(w, 400, "缺少 songmid")
+		return
+	}
+	out, err := s.fetchWikiSong(r.Context(), s.cookieText(r.Context()), mid)
+	if err != nil {
+		httpx.Fail(w, 502, "qq 百科失败："+err.Error())
+		return
 	}
 	if httpx.Q(r, "html") == "1" || strings.EqualFold(httpx.Q(r, "html"), "true") {
 		page := out.WikiURL

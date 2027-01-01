@@ -44,6 +44,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		"/qq/api/similar",
 		"/qq/api/relate",
 		"/qq/api/wiki",
+		"/qq/api/encyclopedia",
 		"/qq/api/ai-similar",
 		"/qq/api/cover",
 		"/qq/api/playlist/search",
@@ -141,6 +142,8 @@ func (s *server) dispatch(w http.ResponseWriter, r *http.Request, rel string) {
 		s.handleRelate(w, r)
 	case "/api/wiki":
 		s.handleWiki(w, r)
+	case "/api/encyclopedia":
+		s.handleEncyclopedia(w, r)
 	case "/api/ai-similar":
 		s.handleAiSimilar(w, r)
 	case "/api/cover":
