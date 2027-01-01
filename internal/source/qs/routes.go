@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"ammusic/internal/cache"
+	"ammusic/internal/climax"
 	"ammusic/internal/httpx"
 )
 
@@ -301,6 +302,100 @@ func (c *client) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.serveAudio(w, r, meta.path, meta)
+}
+
+func (c *client) handleClimax(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if !trackIDRe.MatchString(id) {
+		httpx.Fail(w, http.StatusBadRequest, "id required")
+		return
+	}
+	if r.Method == http.MethodGet {
+		cookieSnapshot := c.readCookie()
+		cache.ServeJSONResult(r.Context(), c.kv, c.resultCacheKey("climax", r, cookieSnapshot), cache.ResultTTL, w, func(ctx context.Context, out http.ResponseWriter) {
+			c.serveClimax(out, r.WithContext(withQSCookie(ctx, cookieSnapshot)), id)
+		})
+		return
+	}
+	c.serveClimax(w, r, id)
+}
+
+func (c *client) serveClimax(w http.ResponseWriter, r *http.Request, id string) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	name := strings.TrimSpace(q.Get("name"))
+	artist := strings.TrimSpace(q.Get("artist"))
+	var durationMs int64
+	if raw := strings.TrimSpace(q.Get("durationMs")); raw != "" {
+		if v := phpInt(raw); v > 0 {
+			durationMs = int64(v)
+		}
+	}
+	var point climax.Point
+	// track_v2 carries the signed-in track's own chorus object, so an id alone
+	// is enough to obtain the start time without a search request.
+	if j, err := c.getTrack(ctx, id); err == nil {
+		if tr := asMap(j["track"]); tr != nil {
+			if t := c.toTrack(tr); t.ID != "" {
+				if t.ClimaxStartMs > 0 {
+					point = climax.Point{StartMs: t.ClimaxStartMs, EndMs: t.ClimaxEndMs}
+				}
+				if t.Name != "" {
+					name = t.Name
+				}
+				if t.Artist != "" {
+					artist = t.Artist
+				}
+				if t.DurationMs > 0 {
+					durationMs = t.DurationMs
+				}
+			}
+		}
+	}
+	// Search fallback when track_v2 is unavailable but metadata was supplied.
+	if point.StartMs <= 0 && name != "" {
+		keyword := strings.TrimSpace(name + " " + artist)
+		if tracks, err := c.search(ctx, keyword, 10); err == nil {
+			for _, t := range tracks {
+				if t.ID != id {
+					continue
+				}
+				if t.ClimaxStartMs > 0 {
+					point = climax.Point{StartMs: t.ClimaxStartMs, EndMs: t.ClimaxEndMs}
+				}
+				if artist == "" {
+					artist = t.Artist
+				}
+				if durationMs <= 0 {
+					durationMs = t.DurationMs
+				}
+				break
+			}
+		}
+	}
+	if name != "" && artist != "" {
+		// Qishui's chorus usually has only a start time. An exact cross-source
+		// match can supply the full interval; keep Qishui's own start when the
+		// two starts are close, or use the full match when Qishui had none.
+		if cross, ok := climax.LookupKugouByMeta(ctx, name, artist, durationMs); ok {
+			if !climax.HasPoint(point) {
+				point = cross
+			} else if !climax.HasRange(point) && cross.EndMs > point.StartMs {
+				delta := cross.StartMs - point.StartMs
+				if delta < 0 {
+					delta = -delta
+				}
+				if delta <= 3000 {
+					point.EndMs = cross.EndMs
+				}
+			}
+		}
+	}
+	if climax.HasPoint(point) {
+		httpx.OK200(w, point)
+		return
+	}
+	httpx.OK200(w, nil)
 }
 
 func handleNotFound(w http.ResponseWriter, r *http.Request) {

@@ -171,13 +171,15 @@ func objectOf(v any) (map[string]any, bool) {
 // ---------------- business types ----------------
 
 type trackItem struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Artist     string `json:"artist"`
-	Album      string `json:"album"`
-	DurationMs int64  `json:"durationMs"`
-	Cover      string `json:"cover"`
-	VIP        bool   `json:"vip"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Artist        string `json:"artist"`
+	Album         string `json:"album"`
+	DurationMs    int64  `json:"durationMs"`
+	Cover         string `json:"cover"`
+	VIP           bool   `json:"vip"`
+	ClimaxStartMs int64  `json:"climaxStartMs,omitempty"`
+	ClimaxEndMs   int64  `json:"climaxEndMs,omitempty"`
 }
 
 type feedResult struct {
@@ -343,7 +345,7 @@ func (c *client) toTrack(t map[string]any) trackItem {
 	if a := asMap(t["album"]); a != nil {
 		album = jsonValueString(a["name"])
 	}
-	return trackItem{
+	item := trackItem{
 		ID:         jsonValueString(t["id"]),
 		Name:       jsonValueString(t["name"]),
 		Artist:     artistNames(t["artists"]),
@@ -352,6 +354,24 @@ func (c *client) toTrack(t map[string]any) trackItem {
 		Cover:      pickCover(t),
 		VIP:        isVipTrack(t),
 	}
+	// Qishui track objects carry a chorus object; start is milliseconds, while
+	// duration is usually 0 (not populated upstream) so end stays optional.
+	if chorus := asMap(t["chorus"]); chorus != nil {
+		start := asInt(chorus["start"])
+		if start > 0 {
+			item.ClimaxStartMs = start
+			if d := asInt(chorus["duration"]); d > 0 {
+				end := start + d
+				if item.DurationMs > 0 && end > item.DurationMs {
+					end = item.DurationMs
+				}
+				if end > start {
+					item.ClimaxEndMs = end
+				}
+			}
+		}
+	}
+	return item
 }
 
 func artistNames(v any) string {

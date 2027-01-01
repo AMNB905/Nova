@@ -39,6 +39,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 	mux.HandleFunc("/wy/api/qualities", rt.qualities)
 	mux.HandleFunc("/wy/api/account", rt.account)
 	mux.HandleFunc("/wy/api/lyric", rt.lyric)
+	mux.HandleFunc("/wy/api/climax", rt.climax)
 	mux.HandleFunc("/wy/api/user/playlists", rt.userPlaylists)
 	mux.HandleFunc("/wy/api/playlist", rt.playlist)
 	mux.HandleFunc("/wy/api/similar", rt.similar)

@@ -31,6 +31,7 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 		"/qq/api/url",
 		"/qq/api/qualities",
 		"/qq/api/lyric",
+		"/qq/api/climax",
 		"/qq/api/mv/song",
 		"/qq/api/mv/categories",
 		"/qq/api/mv/list",
@@ -116,6 +117,8 @@ func (s *server) dispatch(w http.ResponseWriter, r *http.Request, rel string) {
 		s.handleQualities(w, r)
 	case "/api/lyric":
 		s.handleLyric(w, r)
+	case "/api/climax":
+		s.handleClimax(w, r)
 	case "/api/mv/song":
 		s.handleMvSong(w, r)
 	case "/api/mv/categories":

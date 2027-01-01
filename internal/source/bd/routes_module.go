@@ -494,6 +494,10 @@ func (s *service) routeModule(w http.ResponseWriter, r *http.Request, p string, 
 		httpx.OK200(w, song)
 		return true
 
+	case "/api/climax":
+		s.handleClimax(w, r, creds)
+		return true
+
 	case "/api/search/songs":
 		if !bdRequireMethod(w, r, http.MethodGet) {
 			return true

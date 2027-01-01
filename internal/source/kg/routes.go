@@ -256,6 +256,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 	cookie := s.creds.Cookie()
 
 	switch p {
+	case "/api/climax":
+		s.handleClimax(w, r)
+		return
 	case "/api/session":
 		if r.Method != http.MethodGet {
 			httpx.Fail(w, 405, "GET only")

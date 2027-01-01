@@ -119,6 +119,8 @@ type Song struct {
 	Album          string            `json:"album"`
 	AlbumID        string            `json:"albumId,omitempty"`
 	DurationMs     int64             `json:"durationMs"`
+	ClimaxStartMs  int64             `json:"climaxStartMs,omitempty"`
+	ClimaxEndMs    int64             `json:"climaxEndMs,omitempty"`
 	Source         string            `json:"source"`
 	RemoteID       string            `json:"remoteId,omitempty"`
 	ArtworkURL     string            `json:"artworkUrl,omitempty"`
@@ -672,6 +674,20 @@ func parseSongWire(wire obj) *Song {
 	}
 	if v := jText(wire, "quality", "qualityType"); v != "" {
 		song.PlatformData["bodian_quality"] = v
+	}
+	// Bodian's feed/detail payloads carry chorus bounds in payInfo.
+	pay := jObj(wire, "payInfo", "pay_info")
+	start := jInt64(pay, "refrain_start", "refrainStart", "climax_start", "climaxStart")
+	end := jInt64(pay, "refrain_end", "refrainEnd", "climax_end", "climaxEnd")
+	if start == nil {
+		start = jInt64(wire, "refrain_start", "refrainStart", "climax_start", "climaxStart")
+	}
+	if end == nil {
+		end = jInt64(wire, "refrain_end", "refrainEnd", "climax_end", "climaxEnd")
+	}
+	if start != nil && end != nil && *start > 0 && *end > *start {
+		song.ClimaxStartMs = *start
+		song.ClimaxEndMs = *end
 	}
 	return song
 }
