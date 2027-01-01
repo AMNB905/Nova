@@ -42,6 +42,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	cfg.MC.Mangacopy = false
 	cfg.MC.Shuhaige = false
 	cfg.MC.Biquge5 = false
+	cfg.MC.Xshuquge = false
 	cfg.MC.QueryAlias = false
 	cfg.MC.Gutenberg = false
 	cfg.MC.Biquge345 = false

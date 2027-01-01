@@ -49,7 +49,7 @@ func TestLiveHTTP(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	t.Logf("sources: %s", strings.Join(ids, ", "))
-	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "shuhaige", "biquge5"} {
+	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "shuhaige", "biquge5", "xshuquge"} {
 		found := false
 		for _, id := range ids {
 			if id == want {
@@ -268,6 +268,54 @@ func TestLiveHTTP(t *testing.T) {
 			t.Fatalf("chapter text not readable: runes=%d han=%d text=%q", len([]rune(text)), countHan(text), trimText(text, 120))
 		}
 		t.Logf("alias_novel: %s chapters=%d chapter=%s runes=%d preview=%q", book.Title, len(book.Chapters), content.Chapter.Title, len([]rune(text)), trimText(text, 60))
+	})
+
+	// 5c. 书趣阁：完整目录补齐《重生高考前99天》第 1–918 章
+	t.Run("xshuquge", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "重生高考前99天", "sources": []string{"xshuquge"}, "limit": 5, "total_limit": 5,
+		})
+		start := time.Now()
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("xshuquge search returned no items, errors=%v", search.Errors)
+		}
+		hit := search.Items[0]
+		if hit.SourceID != "xshuquge" || hit.ID != "230782" || hit.Author != "柳岸花又明" {
+			t.Fatalf("unexpected xshuquge hit: %+v", hit)
+		}
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=xshuquge&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) != 918 {
+			t.Fatalf("xshuquge chapters = %d, want 918", len(book.Chapters))
+		}
+		first := book.Chapters[0]
+		last := book.Chapters[len(book.Chapters)-1]
+		if !strings.Contains(first.Title, "第1章") || !strings.Contains(last.Title, "第918章") || !strings.Contains(last.Title, "风云人物") {
+			t.Fatalf("unexpected chapter bounds: first=%q last=%q", first.Title, last.Title)
+		}
+		t.Logf("xshuquge: %s (%s) chapters=%d first=%q last=%q (%.2fs)", book.Title, book.Author, len(book.Chapters), first.Title, last.Title, time.Since(start).Seconds())
+
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=xshuquge&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(first.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		text := strings.TrimSpace(content.Text)
+		if len([]rune(text)) < 200 || countHan(text) < 100 {
+			t.Fatalf("xshuquge chapter text not readable: runes=%d han=%d text=%q", len([]rune(text)), countHan(text), trimText(text, 120))
+		}
+		if strings.Contains(text, "最新网址") || strings.Contains(text, "请记住本书") {
+			t.Fatalf("xshuquge chapter text not cleaned: %q", trimText(text, 120))
+		}
+		t.Logf("xshuquge chapter: %s runes=%d preview=%q", content.Chapter.Title, len([]rune(text)), trimText(text, 60))
 	})
 
 	// 6. 书海阁网络小说

@@ -37,7 +37,7 @@ func TestKnownAliasesAndTypo(t *testing.T) {
 	if aliases := r.Expand(ctx, "五条悟"); !containsAlias(aliases, "咒术回战") {
 		t.Fatalf("五条悟 aliases = %v", aliases)
 	}
-	for _, keyword := range []string{"重生高考99天", "重生高考九十九天"} {
+	for _, keyword := range []string{"重生高考99天", "重生高考前99天", "重生高考九十九天"} {
 		aliases := r.Expand(ctx, keyword)
 		if !containsAlias(aliases, "都重生了谁考公务员啊") {
 			t.Fatalf("%q aliases = %v", keyword, aliases)
