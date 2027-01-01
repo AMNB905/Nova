@@ -42,9 +42,24 @@ const (
 
 var (
 	kgFeedGatewayBase = "https://gateway.kugou.com"
+	kgTrackerCdnBase  = "http://trackercdn.kugou.com"
 	kgFeedModules     = []string{"home_discover", "guess_you_like", "fm", "song_recommend"}
 	kgFeedStyleTags   = []string{"S14", "S15", "L1", "M1", "C1", "S3", "S4", "S5", "S2", "S10"}
+	// 风格 / 语种 / 心情 / 场景标签白名单：与 everyday_style_recommend 支持的 tagids 一致。
+	kgThemeTags = map[string]struct{}{
+		"S14": {}, "S15": {}, "S16": {}, "S17": {}, "S18": {}, "S19": {}, "S9": {},
+		"S2": {}, "S3": {}, "S10": {}, "S4": {}, "S11": {}, "S5": {}, "S7": {},
+		"S20": {}, "S12": {}, "S6": {}, "S8": {},
+		"L1": {}, "L2": {}, "L5": {}, "L4": {}, "L3": {}, "L11": {},
+		"M1": {}, "M3": {}, "M4": {}, "M5": {}, "M6": {}, "M7": {},
+		"C1": {}, "C5": {}, "C6": {}, "C7": {}, "C8": {}, "C9": {},
+	}
 )
+
+func isKugouThemeTag(tag string) bool {
+	_, ok := kgThemeTags[strings.ToUpper(strings.TrimSpace(tag))]
+	return ok
+}
 
 type kgFeedRawSong struct {
 	SongName      string          `json:"songname"`
@@ -199,6 +214,99 @@ func (s *service) handleFeed(ctx context.Context, cookie string, r *http.Request
 		return nil, lastErr
 	}
 	return recofeed.Response("kugou", items, session, session+1), nil
+}
+
+// handleTheme 是 GET /kugou/api/theme 与 /kg/api/theme：
+// 按风格 / 语种 / 心情 / 场景标签取一批可播放的个性化主题推荐歌曲。
+func (s *service) handleTheme(ctx context.Context, cookie string, r *http.Request) (map[string]any, error) {
+	tag := strings.ToUpper(strings.TrimSpace(httpx.Q(r, "tag")))
+	if !isKugouThemeTag(tag) {
+		return nil, fmt.Errorf("缺少或无效的 tag 参数")
+	}
+	limit := recofeed.ParseLimit(r, 8, kgFeedMaxLimit)
+	session := recofeed.ParseSession(r)
+	playedRaw := recofeed.ParsePlayed(httpx.Q(r, "played"))
+	seen := make(map[string]struct{}, 64)
+	for id := range playedRaw {
+		if hash := strings.ToUpper(strings.TrimSpace(strings.SplitN(id, "-", 2)[0])); hash != "" {
+			seen[hash] = struct{}{}
+		}
+	}
+	cands, err := s.collectKugouThemeCandidates(ctx, cookie, tag, seen)
+	if err != nil && len(cands) == 0 {
+		return nil, err
+	}
+	// 主题标签的免费可播率偏低，候选池放宽到 36 首再验证。
+	playable := s.verifyKugouFeedPlayableN(ctx, cands, 36)
+	items := make([]Song, 0, limit)
+	for _, c := range playable {
+		if len(items) >= limit {
+			break
+		}
+		items = append(items, kgFeedSongFromCandidate(c))
+	}
+	return recofeed.Response("kugou", items, session, session+1), nil
+}
+
+func (s *service) collectKugouThemeCandidates(ctx context.Context, cookie, tag string, seen map[string]struct{}) ([]kgFeedCandidate, error) {
+	type fetchTask struct {
+		name  string
+		path  string
+		extra map[string]string
+		key   string
+	}
+	tasks := []fetchTask{
+		{"style:" + tag, kgFeedStylePath, map[string]string{"tagids": tag}, "song_list"},
+		{"discover:guess_you_like", kgFeedDiscoverPath, map[string]string{"module_key": "guess_you_like"}, "song_info_list"},
+	}
+	type taskResult struct {
+		name  string
+		songs []kgFeedRawSong
+		err   error
+	}
+	rctx, cancel := context.WithTimeout(ctx, s.feedRoundTimeout())
+	defer cancel()
+	ch := make(chan taskResult, len(tasks))
+	for _, t := range tasks {
+		go func(t fetchTask) {
+			songs, err := s.kugouFeedFetch(rctx, cookie, t.path, t.extra, t.key)
+			ch <- taskResult{name: t.name, songs: songs, err: err}
+		}(t)
+	}
+	results := make([]taskResult, 0, len(tasks))
+	var firstErr error
+	for i := 0; i < len(tasks); i++ {
+		tr := <-ch
+		if tr.err != nil {
+			if firstErr == nil {
+				firstErr = tr.err
+			}
+			continue
+		}
+		results = append(results, tr)
+	}
+	// 标签流优先，发现流只用于补量。
+	sort.SliceStable(results, func(i, j int) bool {
+		return strings.HasPrefix(results[i].name, "style") && !strings.HasPrefix(results[j].name, "style")
+	})
+	out := make([]kgFeedCandidate, 0, 64)
+	for _, tr := range results {
+		for _, raw := range tr.songs {
+			c, ok := raw.candidate()
+			if !ok {
+				continue
+			}
+			if _, dup := seen[c.Hash]; dup {
+				continue
+			}
+			seen[c.Hash] = struct{}{}
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
 }
 
 // collectKugouFeedCandidates 并发拉一轮发现流 + 两个风格 tag，按来源优先级收拢候选。
@@ -356,9 +464,13 @@ func kgFeedBaseParams(cookie string) (map[string]string, error) {
 
 // verifyKugouFeedPlayable 并发用 trackercdn 验证候选是否能拿到真实地址（status=1 + url）。
 func (s *service) verifyKugouFeedPlayable(ctx context.Context, cands []kgFeedCandidate) []kgFeedCandidate {
+	return s.verifyKugouFeedPlayableN(ctx, cands, kgFeedVerifyCap)
+}
+
+func (s *service) verifyKugouFeedPlayableN(ctx context.Context, cands []kgFeedCandidate, cap int) []kgFeedCandidate {
 	n := len(cands)
-	if n > kgFeedVerifyCap {
-		n = kgFeedVerifyCap
+	if n > cap {
+		n = cap
 	}
 	ok := make([]bool, n)
 	sem := make(chan struct{}, kgFeedVerifyWork)
@@ -391,7 +503,7 @@ func (s *service) trackerCdnPlayable(ctx context.Context, hash string) bool {
 		return false
 	}
 	key := md5HexText(hash + "kgcloudv2")
-	rawURL := "http://trackercdn.kugou.com/i/v2/?key=" + key + "&hash=" + hash +
+	rawURL := kgTrackerCdnBase + "/i/v2/?key=" + key + "&hash=" + hash +
 		"&br=hq&appid=1005&pid=2&cmd=25&behavior=play"
 	status, _, raw, err := s.doHTTP(ctx, http.MethodGet, rawURL, map[string]string{"User-Agent": recognizeUserAgent}, nil)
 	if err != nil || status < 200 || status >= 300 {

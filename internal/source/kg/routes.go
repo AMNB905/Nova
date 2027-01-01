@@ -800,6 +800,23 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
 		httpx.OK200(w, payload)
 		return
 
+	case "/api/theme":
+		if r.Method != http.MethodGet {
+			httpx.Fail(w, 405, "GET only")
+			return
+		}
+		if !isKugouThemeTag(httpx.Q(r, "tag")) {
+			httpx.Fail(w, 400, "缺少或无效的 tag 参数")
+			return
+		}
+		payload, err := s.handleTheme(ctx, cookie, r)
+		if err != nil {
+			kgFail(w, 502, err)
+			return
+		}
+		httpx.OK200(w, payload)
+		return
+
 	case "/api/checkin/status":
 		if r.Method != http.MethodGet {
 			httpx.Fail(w, 405, "GET only")
