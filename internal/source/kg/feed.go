@@ -236,8 +236,8 @@ func (s *service) handleTheme(ctx context.Context, cookie string, r *http.Reques
 	if err != nil && len(cands) == 0 {
 		return nil, err
 	}
-	// 主题标签的免费可播率偏低，候选池放宽到 36 首再验证。
-	playable := s.verifyKugouFeedPlayableN(ctx, cands, 36)
+	// 主题标签的免费可播率偏低，扩大候选池（主题标签 + 发现流 + 两个兜底风格）后再验证。
+	playable := s.verifyKugouFeedPlayableN(ctx, cands, 54)
 	items := make([]Song, 0, limit)
 	for _, c := range playable {
 		if len(items) >= limit {
@@ -255,9 +255,19 @@ func (s *service) collectKugouThemeCandidates(ctx context.Context, cookie, tag s
 		extra map[string]string
 		key   string
 	}
+	// 主题专属标签优先；不足时用发现流与两个通用风格标签补量，保证每次都能凑出一架歌。
+	seed := 0
+	for _, r := range tag {
+		seed += int(r)
+	}
+	tagA := kgFeedStyleTags[seed%len(kgFeedStyleTags)]
+	tagB := kgFeedStyleTags[(seed+3)%len(kgFeedStyleTags)]
 	tasks := []fetchTask{
-		{"style:" + tag, kgFeedStylePath, map[string]string{"tagids": tag}, "song_list"},
+		{"primary:" + tag, kgFeedStylePath, map[string]string{"tagids": tag}, "song_list"},
 		{"discover:guess_you_like", kgFeedDiscoverPath, map[string]string{"module_key": "guess_you_like"}, "song_info_list"},
+		{"discover:home_discover", kgFeedDiscoverPath, map[string]string{"module_key": "home_discover"}, "song_info_list"},
+		{"fill:" + tagA, kgFeedStylePath, map[string]string{"tagids": tagA}, "song_list"},
+		{"fill:" + tagB, kgFeedStylePath, map[string]string{"tagids": tagB}, "song_list"},
 	}
 	type taskResult struct {
 		name  string
@@ -285,9 +295,9 @@ func (s *service) collectKugouThemeCandidates(ctx context.Context, cookie, tag s
 		}
 		results = append(results, tr)
 	}
-	// 标签流优先，发现流只用于补量。
+	// 主题标签流优先，发现流与兜底风格只用于补量。
 	sort.SliceStable(results, func(i, j int) bool {
-		return strings.HasPrefix(results[i].name, "style") && !strings.HasPrefix(results[j].name, "style")
+		return strings.HasPrefix(results[i].name, "primary") && !strings.HasPrefix(results[j].name, "primary")
 	})
 	out := make([]kgFeedCandidate, 0, 64)
 	for _, tr := range results {
