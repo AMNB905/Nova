@@ -24,3 +24,26 @@ func (s *service) serveResult(w http.ResponseWriter, r *http.Request, endpoint s
 	)
 	cache.ServeJSONResult(r.Context(), s.kv, key, cache.ResultTTL, w, load)
 }
+
+// bdCacheableModuleResults lists the read-only module endpoints that may reuse
+// the 15-minute result cache. Streaming links, recommendation feeds, daily
+// lists, comments and user-state endpoints stay uncached.
+var bdCacheableModuleResults = map[string]bool{
+	"/api/song/info":       true,
+	"/api/climax":          true,
+	"/api/search/songs":    true,
+	"/api/artist/search":   true,
+	"/api/album/search":    true,
+	"/api/playlist/search": true,
+	"/api/artist/detail":   true,
+	"/api/artist/songs":    true,
+	"/api/artist/albums":   true,
+	"/api/album/detail":    true,
+	"/api/album/songs":     true,
+	"/api/playlist/public": true,
+	"/api/playlist/songs":  true,
+}
+
+func bdCacheableModuleResult(method, p string) bool {
+	return method == http.MethodGet && bdCacheableModuleResults[p]
+}

@@ -202,6 +202,12 @@ func (s *service) route(w http.ResponseWriter, r *http.Request, p string) {
 		httpx.Fail(w, 503, msgCredMissing)
 		return
 	}
+	if bdCacheableModuleResult(r.Method, p) {
+		s.serveResult(w, r, strings.TrimPrefix(p, "/api/"), creds, func(ctx context.Context, out http.ResponseWriter) {
+			s.routeModule(out, r.WithContext(ctx), p, creds)
+		})
+		return
+	}
 	if s.routeModule(w, r, p, creds) {
 		return
 	}

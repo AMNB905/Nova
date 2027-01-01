@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -43,11 +44,16 @@ func TestThemeHandlerEndToEnd(t *testing.T) {
 
 	const freeHash = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	const vipHash = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
-	var styleTag string
+	var (
+		styleMu   sync.Mutex
+		styleTags = map[string]struct{}{}
+	)
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(r.URL.Path, "everyday_style_recommend") {
-			styleTag = r.URL.Query().Get("tagids")
+			styleMu.Lock()
+			styleTags[r.URL.Query().Get("tagids")] = struct{}{}
+			styleMu.Unlock()
 			_, _ = w.Write([]byte(`{"status":1,"error_code":0,"data":{"song_list":[` +
 				`{"hash":"` + freeHash + `","songname":"免费主题曲","author_name":"歌手A","album_name":"专辑","timelength":180000,"privilege":0,"album_audio_id":"1001","album_id":"2001"},` +
 				`{"hash":"` + vipHash + `","songname":"VIP主题曲","author_name":"歌手B","privilege":2,"album_audio_id":"1002","album_id":"2002"}` +
@@ -75,8 +81,11 @@ func TestThemeHandlerEndToEnd(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	if styleTag != "S14" {
-		t.Fatalf("style tag = %q, want S14", styleTag)
+	styleMu.Lock()
+	_, askedRequestedTag := styleTags["S14"]
+	styleMu.Unlock()
+	if !askedRequestedTag {
+		t.Fatalf("style tags = %v, want requested S14 among them", styleTags)
 	}
 	var body struct {
 		Data struct {

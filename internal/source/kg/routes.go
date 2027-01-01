@@ -251,6 +251,16 @@ func songFromBodyMap(m map[string]any) (Song, error) {
 }
 
 func (s *service) handleAPI(w http.ResponseWriter, r *http.Request, p string) {
+	if s.cacheableResult(r, p) {
+		s.serveCachedResult(w, r, p, func(out http.ResponseWriter, req *http.Request) {
+			s.serveAPI(out, req, p)
+		})
+		return
+	}
+	s.serveAPI(w, r, p)
+}
+
+func (s *service) serveAPI(w http.ResponseWriter, r *http.Request, p string) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	cookie := s.creds.Cookie()
