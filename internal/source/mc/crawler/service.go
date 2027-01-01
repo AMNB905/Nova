@@ -72,18 +72,12 @@ func (s *Service) Search(ctx context.Context, q SearchQuery, opts SearchOptions)
 		id     string
 		result SearchResult
 		err    error
-		ok     bool
 	}
 	results := make([]sourceResult, len(sources))
-	type arrival struct {
-		idx int
-		res sourceResult
-	}
-	arrivals := make(chan arrival, len(sources)+1)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sem := make(chan struct{}, opts.Concurrency)
-	launched := 0
+	var wg sync.WaitGroup
 
 	for i, id := range sources {
 		src, err := s.Registry.Get(id)
@@ -91,91 +85,67 @@ func (s *Service) Search(ctx context.Context, q SearchQuery, opts SearchOptions)
 			results[i] = sourceResult{id: id, err: err}
 			continue
 		}
-		launched++
+		wg.Add(1)
 		go func(i int, id string, src Source) {
+			defer wg.Done()
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-runCtx.Done():
-				res := sourceResult{id: id, err: runCtx.Err()}
-				results[i] = res
-				arrivals <- arrival{idx: i, res: res}
+				results[i] = sourceResult{id: id, err: runCtx.Err()}
 				return
 			}
 			searchCtx, searchCancel := context.WithTimeout(runCtx, defaultSourceSearchTimeout)
 			defer searchCancel()
 			res, err := src.Search(searchCtx, q)
-			r := sourceResult{id: id, result: res, err: err, ok: err == nil}
-			results[i] = r
-			arrivals <- arrival{idx: i, res: r}
+			results[i] = sourceResult{id: id, result: res, err: err}
 		}(i, id, src)
 	}
-
-	// Collect responses as they arrive and stop as soon as TotalLimit is met.
-	var earlyItems []Book
-	earlySeen := make(map[string]struct{})
-	var earlyErrors []string
-	remaining := launched
-	hitLimit := false
-	for remaining > 0 {
-		arr := <-arrivals
-		remaining--
-		if arr.res.err != nil {
-			earlyErrors = append(earlyErrors, fmt.Sprintf("%s: %v", arr.res.id, arr.res.err))
-			continue
-		}
-		for _, book := range arr.res.result.Items {
-			if opts.TotalLimit > 0 && len(earlyItems) >= opts.TotalLimit {
-				break
-			}
-			if book.SourceID == "" {
-				book.SourceID = arr.res.id
-			}
-			key := book.SourceID + "\x00" + book.ID
-			if _, ok := earlySeen[key]; ok {
-				continue
-			}
-			earlySeen[key] = struct{}{}
-			earlyItems = append(earlyItems, book)
-		}
-		if opts.TotalLimit > 0 && len(earlyItems) >= opts.TotalLimit {
-			hitLimit = true
-			cancel()
-			break
-		}
-	}
-
-	if hitLimit {
-		resp := SearchResponse{Items: earlyItems}
-		if len(earlyErrors) > 0 {
-			resp.Errors = earlyErrors
-		}
-		return resp, nil
-	}
+	wg.Wait()
 
 	response := SearchResponse{Items: make([]Book, 0)}
 	var errs []error
 	successes := 0
-	seen := make(map[string]struct{})
+	sourceLists := make([][]Book, 0, len(results))
+	maxLen := 0
 	for _, r := range results {
 		if r.err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", r.id, r.err))
 			continue
 		}
 		successes++
+		items := make([]Book, 0, len(r.result.Items))
 		for _, book := range r.result.Items {
-			if opts.TotalLimit > 0 && len(response.Items) >= opts.TotalLimit {
-				break
-			}
 			if book.SourceID == "" {
 				book.SourceID = r.id
 			}
+			items = append(items, book)
+		}
+		if len(items) > maxLen {
+			maxLen = len(items)
+		}
+		sourceLists = append(sourceLists, items)
+	}
+
+	// Interleave results from every source so a small TotalLimit still samples
+	// all providers instead of filling up with whichever source answered first.
+	seen := make(map[string]struct{})
+collect:
+	for idx := 0; idx < maxLen; idx++ {
+		for _, items := range sourceLists {
+			if idx >= len(items) {
+				continue
+			}
+			book := items[idx]
 			key := book.SourceID + "\x00" + book.ID
 			if _, ok := seen[key]; ok {
 				continue
 			}
 			seen[key] = struct{}{}
 			response.Items = append(response.Items, book)
+			if opts.TotalLimit > 0 && len(response.Items) >= opts.TotalLimit {
+				break collect
+			}
 		}
 	}
 	for _, err := range errs {

@@ -40,6 +40,8 @@ func newTestEnv(t *testing.T) *testEnv {
 	cfg.MC.Demo = true
 	cfg.MC.MangaDexLanguages = nil
 	cfg.MC.Mangacopy = false
+	cfg.MC.Bzmh = false
+	cfg.MC.Mangaread = false
 	cfg.MC.Shuhaige = false
 	cfg.MC.Biquge5 = false
 	cfg.MC.Xshuquge = false

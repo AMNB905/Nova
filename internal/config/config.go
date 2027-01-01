@@ -180,6 +180,8 @@ type MediaCrawlerConfig struct {
 	MangaDexLanguages      []string `json:"mangadexLanguages"`
 	MangaDexDataSaver      bool     `json:"mangadexDataSaver"`
 	Mangacopy              bool     `json:"mangacopy"`
+	Bzmh                   bool     `json:"bzmh"`
+	Mangaread              bool     `json:"mangaread"`
 	Biquge345              bool     `json:"biquge345"`
 	Shuhaige               bool     `json:"shuhaige"`
 	Biquge5                bool     `json:"biquge5"`
@@ -281,6 +283,8 @@ func Default() *Config {
 			MangaDexLanguages: []string{"en", "zh-hk"},
 			MangaDexDataSaver: true,
 			Mangacopy:         true,
+			Bzmh:              true,
+			Mangaread:         true,
 			Biquge345:         true,
 			Shuhaige:          true,
 			Biquge5:           true,
@@ -353,6 +357,8 @@ func LoadFile(path, defaultPath string) (*Config, error) {
 	}
 	envBool(&cfg.MC.MangaDexDataSaver, "MC_MANGADEX_DATA_SAVER")
 	envBool(&cfg.MC.Mangacopy, "MC_MANGACOPY")
+	envBool(&cfg.MC.Bzmh, "MC_BZMH")
+	envBool(&cfg.MC.Mangaread, "MC_MANGAREAD")
 	envBool(&cfg.MC.Biquge345, "MC_BIQUGE345")
 	envBool(&cfg.MC.Shuhaige, "MC_SHUHAIGE")
 	envBool(&cfg.MC.Biquge5, "MC_BIQUGE5")

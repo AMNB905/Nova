@@ -259,6 +259,9 @@ func (s *Source) Book(ctx context.Context, ref crawler.Ref) (*crawler.Book, erro
 	if err != nil {
 		return nil, err
 	}
+	if len(chapters) == 0 {
+		return nil, fmt.Errorf("%w: MangaDex manga %q has no readable chapters in language %q", crawler.ErrNotFound, mangaID, s.language)
+	}
 	book.Chapters = chapters
 	return &book, nil
 }

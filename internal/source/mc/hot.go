@@ -23,16 +23,27 @@ var (
 		{SourceID: "biquge345", BookID: "477441"}, // 深空彼岸
 		{SourceID: "biquge345", BookID: "995541"}, // 光阴之外
 	}
-	hotMangaKeywords = []string{
-		"Chainsaw Man",
-		"One Piece",
-		"Jujutsu Kaisen",
-		"Dandadan",
-		"Solo Leveling",
-		"Blue Lock",
-	}
-	hotMangaSources = []string{"mangadex-en", "mangadex-zh-hk"}
 )
+
+type hotMangaQuery struct {
+	Keyword string
+	Sources []string
+}
+
+var hotMangaQueries = []hotMangaQuery{
+	{Keyword: "斗破苍穹", Sources: []string{"bzmh", "mangacopy"}},
+	{Keyword: "斗罗大陆", Sources: []string{"bzmh", "mangacopy"}},
+	{Keyword: "一人之下", Sources: []string{"bzmh", "mangacopy"}},
+	{Keyword: "鬼滅之刃", Sources: []string{"bzmh", "mangacopy"}},
+	{Keyword: "一拳超人", Sources: []string{"bzmh", "mangacopy"}},
+	{Keyword: "海贼王", Sources: []string{"mangacopy", "bzmh"}},
+	{Keyword: "Chainsaw Man", Sources: []string{"mangadex-en", "mangaread"}},
+	{Keyword: "One Piece", Sources: []string{"mangaread", "mangadex-en"}},
+	{Keyword: "Jujutsu Kaisen", Sources: []string{"mangadex-en", "mangaread"}},
+	{Keyword: "Dandadan", Sources: []string{"mangadex-en", "mangaread"}},
+	{Keyword: "Solo Leveling", Sources: []string{"mangadex-en", "mangaread"}},
+	{Keyword: "Blue Lock", Sources: []string{"mangadex-en", "mangaread"}},
+}
 
 const mcHotTTL = 12 * time.Hour
 
@@ -57,8 +68,8 @@ func (s *server) handleHot(w http.ResponseWriter, r *http.Request, method string
 func (s *server) loadHot(ctx context.Context) (*hotResponse, error) {
 	novels := make([]crawler.Book, len(hotNovelRefs))
 	novelOK := make([]bool, len(hotNovelRefs))
-	manga := make([]crawler.Book, len(hotMangaKeywords))
-	mangaOK := make([]bool, len(hotMangaKeywords))
+	manga := make([]crawler.Book, len(hotMangaQueries))
+	mangaOK := make([]bool, len(hotMangaQueries))
 
 	var (
 		mu      sync.Mutex
@@ -94,29 +105,38 @@ func (s *server) loadHot(ctx context.Context) (*hotResponse, error) {
 			novelOK[idx] = true
 		}(i, ref)
 	}
-	for i, keyword := range hotMangaKeywords {
+	for i, query := range hotMangaQueries {
 		wg.Add(1)
-		go func(idx int, keyword string) {
+		go func(idx int, query hotMangaQuery) {
 			defer wg.Done()
-			res, err := s.svc.Search(ctx, crawler.SearchQuery{Keyword: keyword, Limit: 3}, crawler.SearchOptions{
-				Sources:     hotMangaSources,
-				TotalLimit:  3,
-				Concurrency: len(hotMangaSources),
+			res, err := s.svc.Search(ctx, crawler.SearchQuery{Keyword: query.Keyword, Limit: 8}, crawler.SearchOptions{
+				Sources:     query.Sources,
+				TotalLimit:  12,
+				Concurrency: len(query.Sources),
 			})
 			if err != nil {
 				recordErr(err)
 				return
 			}
-			for _, book := range res.Items {
+			best := -1
+			bestScore := -1
+			for i, book := range res.Items {
 				if book.Kind != crawler.KindManga || book.Title == "" {
 					continue
 				}
+				score := bookRelevanceScore(book, query.Keyword, nil)
+				if score > bestScore {
+					bestScore = score
+					best = i
+				}
+			}
+			if best >= 0 {
+				book := res.Items[best]
 				book.Chapters = nil
 				manga[idx] = book
 				mangaOK[idx] = true
-				return
 			}
-		}(i, keyword)
+		}(i, query)
 	}
 	wg.Wait()
 

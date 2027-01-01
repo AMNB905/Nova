@@ -42,11 +42,13 @@ import (
 	"ammusic/internal/source/mc/alias"
 	"ammusic/internal/source/mc/biquge345"
 	"ammusic/internal/source/mc/biquge5"
+	"ammusic/internal/source/mc/bzmh"
 	"ammusic/internal/source/mc/crawler"
 	"ammusic/internal/source/mc/demo"
 	"ammusic/internal/source/mc/gutenberg"
 	"ammusic/internal/source/mc/mangacopy"
 	"ammusic/internal/source/mc/mangadex"
+	"ammusic/internal/source/mc/mangaread"
 	"ammusic/internal/source/mc/rulesource"
 	"ammusic/internal/source/mc/shuhaige"
 	"ammusic/internal/source/mc/sudugu"
@@ -159,6 +161,22 @@ func buildService(mc config.MediaCrawlerConfig) *crawler.Service {
 		src, err := mangacopy.New(mangacopy.Options{Client: client})
 		if err != nil {
 			slog.Warn("mc source build failed", "source", "mangacopy", "err", err)
+		} else {
+			register(src)
+		}
+	}
+	if mc.Bzmh {
+		src, err := bzmh.New(bzmh.Options{Client: client})
+		if err != nil {
+			slog.Warn("mc source build failed", "source", "bzmh", "err", err)
+		} else {
+			register(src)
+		}
+	}
+	if mc.Mangaread {
+		src, err := mangaread.New(mangaread.Options{Client: client})
+		if err != nil {
+			slog.Warn("mc source build failed", "source", "mangaread", "err", err)
 		} else {
 			register(src)
 		}
@@ -327,7 +345,7 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request, method str
 		req.TotalLimit = 200
 	}
 	if req.Concurrency <= 0 {
-		req.Concurrency = 8
+		req.Concurrency = 12
 	}
 	if req.Concurrency > 16 {
 		req.Concurrency = 16
@@ -509,6 +527,14 @@ func sourceTieBreak(sourceID string) int {
 		return 30
 	case "xshuquge":
 		return 20
+	case "bzmh":
+		return 25
+	case "mangacopy":
+		return 20
+	case "mangaread":
+		return 15
+	case "mangadex-en", "mangadex-zh-hk", "mangadex":
+		return 10
 	default:
 		return 0
 	}
@@ -529,6 +555,8 @@ func bookRelevanceScore(book crawler.Book, original string, aliases []string) in
 		switch {
 		case title == n:
 			score = 100
+		case strings.HasPrefix(title, n):
+			score = 95
 		case strings.Contains(title, n):
 			score = 85
 		case len([]rune(title)) >= 2 && strings.Contains(n, title):

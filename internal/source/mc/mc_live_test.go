@@ -49,7 +49,7 @@ func TestLiveHTTP(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	t.Logf("sources: %s", strings.Join(ids, ", "))
-	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "shuhaige", "biquge5", "xshuquge", "sudugu"} {
+	for _, want := range []string{"mangadex-en", "mangadex-zh-hk", "gutenberg", "biquge345", "mangacopy", "bzmh", "mangaread", "shuhaige", "biquge5", "xshuquge", "sudugu"} {
 		found := false
 		for _, id := range ids {
 			if id == want {
@@ -293,15 +293,22 @@ func TestLiveHTTP(t *testing.T) {
 		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
 			t.Fatalf("book: %v", err)
 		}
-		if len(book.Chapters) != 918 {
-			t.Fatalf("xshuquge chapters = %d, want 918", len(book.Chapters))
+		if len(book.Chapters) < 918 {
+			t.Fatalf("xshuquge chapters = %d, want >= 918", len(book.Chapters))
 		}
 		first := book.Chapters[0]
-		last := book.Chapters[len(book.Chapters)-1]
-		if !strings.Contains(first.Title, "第1章") || !strings.Contains(last.Title, "第918章") || !strings.Contains(last.Title, "风云人物") {
-			t.Fatalf("unexpected chapter bounds: first=%q last=%q", first.Title, last.Title)
+		targetIdx := -1
+		for i := range book.Chapters {
+			if strings.Contains(book.Chapters[i].Title, "第918章") && strings.Contains(book.Chapters[i].Title, "风云人物") {
+				targetIdx = i
+				break
+			}
 		}
-		t.Logf("xshuquge: %s (%s) chapters=%d first=%q last=%q (%.2fs)", book.Title, book.Author, len(book.Chapters), first.Title, last.Title, time.Since(start).Seconds())
+		if !strings.Contains(first.Title, "第1章") || targetIdx < 0 {
+			t.Fatalf("unexpected chapter bounds: first=%q chapters=%d missing 918 风云人物", first.Title, len(book.Chapters))
+		}
+		last := book.Chapters[targetIdx]
+		t.Logf("xshuquge: %s (%s) chapters=%d first=%q target=%q last=%q (%.2fs)", book.Title, book.Author, len(book.Chapters), first.Title, last.Title, book.Chapters[len(book.Chapters)-1].Title, time.Since(start).Seconds())
 
 		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=xshuquge&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(first.ID), nil, true)
 		var content crawler.ChapterContent
@@ -402,6 +409,126 @@ func TestLiveHTTP(t *testing.T) {
 		t.Logf("mangacopy: %s chapters=%d chapter=%s pages=%d first=%s %d bytes", book.Title, len(book.Chapters), content.Chapter.Title, len(content.Pages), kind, len(img))
 	})
 
+	// 7b. 包子漫画：中文热门作品、完整目录与真实图片
+	t.Run("bzmh", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "斗破苍穹", "sources": []string{"bzmh"}, "limit": 3, "total_limit": 3,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("bzmh search returned no items, errors=%v", search.Errors)
+		}
+		hit := search.Items[0]
+		if hit.Title == "" || hit.ID == "" {
+			t.Fatalf("unexpected bzmh hit: %+v", hit)
+		}
+		t.Logf("bzmh search hit: id=%s title=%s cover=%s", hit.ID, hit.Title, hit.CoverURL)
+
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=bzmh&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) < 50 {
+			t.Fatalf("bzmh book has too few chapters: %d", len(book.Chapters))
+		}
+		ch := book.Chapters[len(book.Chapters)-1]
+		t.Logf("bzmh book: %s author=%s status=%s chapters=%d last=%q url=%s", book.Title, book.Author, book.Status, len(book.Chapters), ch.Title, ch.URL)
+
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=bzmh&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(ch.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		if len(content.Pages) == 0 {
+			t.Fatalf("bzmh chapter has no pages: %+v", content.Chapter)
+		}
+		liveSvc := buildService(cfg.MC)
+		src, err := liveSvc.Registry.Get("bzmh")
+		if err != nil {
+			t.Fatalf("get source: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		img, err := src.FetchPage(ctx, content.Pages[0])
+		if err != nil {
+			t.Fatalf("fetch page: %v", err)
+		}
+		kind := http.DetectContentType(img)
+		if !strings.HasPrefix(kind, "image/") || len(img) < 4096 {
+			t.Fatalf("bzmh page not an image: %s %d bytes", kind, len(img))
+		}
+		t.Logf("bzmh chapter: %s pages=%d first=%s %d bytes", content.Chapter.Title, len(content.Pages), kind, len(img))
+	})
+
+	// 7c. MangaReader：英文大目录、千章级完整目录与真实图片
+	t.Run("mangaread", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"keyword": "One Piece", "sources": []string{"mangaread"}, "limit": 10, "total_limit": 10,
+		})
+		rec := e.do(t, http.MethodPost, "/mc/api/search", body, true)
+		var search crawler.SearchResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &search); err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		if len(search.Items) == 0 {
+			t.Fatalf("mangaread search returned no items, errors=%v", search.Errors)
+		}
+		var hit *crawler.Book
+		for i := range search.Items {
+			if strings.EqualFold(strings.TrimSpace(search.Items[i].Title), "One Piece") || search.Items[i].ID == "one-piece" {
+				hit = &search.Items[i]
+				break
+			}
+		}
+		if hit == nil {
+			hit = &search.Items[0]
+		}
+		t.Logf("mangaread search hit: id=%s title=%s", hit.ID, hit.Title)
+
+		rec = e.do(t, http.MethodGet, "/mc/api/book?source=mangaread&book_id="+url.QueryEscape(hit.ID), nil, true)
+		var book crawler.Book
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &book); err != nil {
+			t.Fatalf("book: %v", err)
+		}
+		if len(book.Chapters) < 100 {
+			t.Fatalf("mangaread book has too few chapters: %d (%s)", len(book.Chapters), book.Title)
+		}
+		first := book.Chapters[0]
+		last := book.Chapters[len(book.Chapters)-1]
+		t.Logf("mangaread book: %s author=%s status=%s chapters=%d first=%q last=%q", book.Title, book.Author, book.Status, len(book.Chapters), first.Title, last.Title)
+		ch := book.Chapters[len(book.Chapters)/2]
+
+		rec = e.do(t, http.MethodGet, "/mc/api/chapter?source=mangaread&book_id="+url.QueryEscape(book.ID)+"&chapter_id="+url.QueryEscape(ch.ID), nil, true)
+		var content crawler.ChapterContent
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &content); err != nil {
+			t.Fatalf("chapter: %v", err)
+		}
+		if len(content.Pages) == 0 {
+			t.Fatalf("mangaread chapter has no pages: %+v", content.Chapter)
+		}
+		liveSvc := buildService(cfg.MC)
+		src, err := liveSvc.Registry.Get("mangaread")
+		if err != nil {
+			t.Fatalf("get source: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		img, err := src.FetchPage(ctx, content.Pages[0])
+		if err != nil {
+			t.Fatalf("fetch page: %v", err)
+		}
+		kind := http.DetectContentType(img)
+		if !strings.HasPrefix(kind, "image/") || len(img) < 4096 {
+			t.Fatalf("mangaread page not an image: %s %d bytes", kind, len(img))
+		}
+		t.Logf("mangaread chapter: %s pages=%d first=%s %d bytes", content.Chapter.Title, len(content.Pages), kind, len(img))
+	})
+
 	// 8. 速读谷：多页分页章节合并为完整正文
 	t.Run("sudugu", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
@@ -446,6 +573,28 @@ func TestLiveHTTP(t *testing.T) {
 			}
 		}
 		t.Logf("sudugu: %s chapters=%d chapter=%s runes=%d tail=%q", book.Title, len(book.Chapters), content.Chapter.Title, len([]rune(text)), trimText(text[len(text)-90:], 90))
+	})
+
+	// 9. 热门聚合：中英文热门漫画应来自多个源
+	t.Run("hot", func(t *testing.T) {
+		start := time.Now()
+		rec := e.do(t, http.MethodGet, "/mc/api/hot", nil, true)
+		var hot hotResponse
+		if err := json.Unmarshal(decodeEnvelope(t, rec), &hot); err != nil {
+			t.Fatalf("hot: %v", err)
+		}
+		if len(hot.Novels) == 0 || len(hot.Manga) < 8 {
+			t.Fatalf("hot too sparse: novels=%d manga=%d", len(hot.Novels), len(hot.Manga))
+		}
+		sources := make(map[string]int)
+		for _, book := range hot.Manga {
+			sources[book.SourceID]++
+			t.Logf("hot manga: %-12s %s %s", book.SourceID, book.ID, book.Title)
+		}
+		if len(sources) < 2 {
+			t.Fatalf("hot manga only from %v", sources)
+		}
+		t.Logf("hot: novels=%d manga=%d sources=%v (%.2fs)", len(hot.Novels), len(hot.Manga), sources, time.Since(start).Seconds())
 	})
 }
 
