@@ -18,6 +18,7 @@ type Lyrics struct {
 	Lines []LrcxLine `json:"lines"`
 
 	OriginalLrc      string `json:"originalLrc,omitempty"`
+	TranslationLrc   string `json:"translationLrc,omitempty"`
 	WordTimedLyrics  string `json:"wordTimedLyrics,omitempty"`
 	WordTimingFormat string `json:"wordTimingFormat,omitempty"`
 }
@@ -55,12 +56,13 @@ func (p *parser) lyrics(ctx context.Context, musicID float64, songName, artist s
 		return nil, nil
 	}
 	lrcx := decodeBase64Lenient(content)
-	lrc := lrcxToLrc(lrcx)
+	lrc, translationLrc := splitLrcxBilingual(lrcx)
 	out := &Lyrics{
-		LRCX:        lrcx,
-		LRC:         lrc,
-		Lines:       parseLrcx(lrcx),
-		OriginalLrc: lrc,
+		LRCX:           lrcx,
+		LRC:            lrc,
+		Lines:          parseLrcx(lrcx),
+		OriginalLrc:    lrc,
+		TranslationLrc: translationLrc,
 	}
 	if krc := convertLrcxToKrc(lrcx); krc != "" {
 		out.WordTimedLyrics = krc

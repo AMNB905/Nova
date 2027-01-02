@@ -194,6 +194,8 @@ type lyricResult struct {
 	Type                   string `json:"type"`
 	Contributor            string `json:"contributor"`
 	TranslationContributor string `json:"translationContributor"`
+	TranslationLrc         string `json:"translationLrc,omitempty"`
+	RomanLrc               string `json:"romanLrc,omitempty"`
 }
 
 type streamMeta struct {
@@ -621,12 +623,68 @@ func (c *client) lyric(ctx context.Context, trackID string) (lyricResult, error)
 	if typ == "krc" {
 		content = krcToLrc(content)
 	}
+	translationLrc, romanLrc := parseQishuiTranslations(jsonValueString(ly["translations"]))
 	return lyricResult{
 		Content:                content,
 		Type:                   typ,
 		Contributor:            jsonValueString(nested(ly, "lyric_contributor", "user", "nickname")),
 		TranslationContributor: jsonValueString(nested(ly, "translation_contributor", "user", "nickname")),
+		TranslationLrc:         translationLrc,
+		RomanLrc:               romanLrc,
 	}, nil
+}
+
+// parseQishuiTranslations 从 track_v2.lyric.translations 里取翻译和罗马音。
+//
+// 上游字段是一个 JSON 字符串，形如 {"cn":"[00:01.60]如果...\n..."}；
+// 以前后端只回 content，把这份现成的外语翻译直接丢了。
+// 中文翻译优先取 cn/zh；罗马音兼容 roma/roman/romaji/pinyin 等键。
+func parseQishuiTranslations(raw string) (translationLrc, romanLrc string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ""
+	}
+	// 兼容偶发的双重 JSON 编码：translations 本身是被引号包起来的字符串。
+	if strings.HasPrefix(raw, "\"") {
+		var inner string
+		if err := json.Unmarshal([]byte(raw), &inner); err == nil && strings.TrimSpace(inner) != "" {
+			raw = strings.TrimSpace(inner)
+		}
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil || len(obj) == 0 {
+		// 不是语言键对象时，按普通 LRC 翻译处理。
+		if strings.HasPrefix(raw, "[") {
+			return raw, ""
+		}
+		return "", ""
+	}
+	norm := make(map[string]string, len(obj))
+	for k, v := range obj {
+		if s := strings.TrimSpace(jsonValueString(v)); s != "" {
+			norm[strings.ToLower(strings.TrimSpace(k))] = s
+		}
+	}
+	pick := func(keys ...string) string {
+		for _, k := range keys {
+			if v := norm[k]; v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	translationLrc = pick("cn", "zh", "zh-cn", "zh_cn", "zh-hans", "zh-hant", "chs", "cht")
+	romanLrc = pick("roma", "roman", "romaji", "romanization", "pinyin")
+	if translationLrc == "" && romanLrc == "" && len(norm) > 0 {
+		// 没有中文时取语言键排序后的第一条翻译，保证其他语种用户也能拿到翻译。
+		keys := make([]string, 0, len(norm))
+		for k := range norm {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		translationLrc = norm[keys[0]]
+	}
+	return translationLrc, romanLrc
 }
 
 var (

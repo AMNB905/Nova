@@ -808,6 +808,7 @@ func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (qq
 		"al": song.Album,
 	}
 	data := map[string][]lyricLine{}
+	plainTranslation := ""
 	items := []struct {
 		key string
 		raw any
@@ -832,8 +833,19 @@ func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (qq
 					tags[k] = v
 				}
 			}
+			data["orig"] = qrcData
+			continue
 		}
-		data[item.key] = qrcData
+		// QQ 的翻译/罗马音字段存在两种形态：QRC（带逐字时间）和普通整句 LRC。
+		// 翻译为普通 LRC 时 parseQRC 解析不出任何行，改走普通 LRC 解析；
+		// 纯时间标记、没有文字的罗马音前奏行直接跳过。
+		if item.key == "ts" && !linesHaveText(qrcData) {
+			plainTranslation = parsePlainLrcTranslation(decrypted)
+			continue
+		}
+		if linesHaveText(qrcData) {
+			data[item.key] = qrcData
+		}
 	}
 	if len(data["orig"]) == 0 {
 		return qqLyricBundle{}, errParse("lyric is empty or qrc decrypt failed")
@@ -845,6 +857,9 @@ func (s *server) getLyrics(ctx context.Context, cookieStr string, song Song) (qq
 	}
 	if len(data["ts"]) > 0 {
 		bundle.Translation = convertVerbatimLRC(tags, data, []string{"ts"})
+	}
+	if bundle.Translation == "" {
+		bundle.Translation = plainTranslation
 	}
 	if len(data["roma"]) > 0 {
 		bundle.Roman = convertVerbatimLRC(tags, data, []string{"roma"})

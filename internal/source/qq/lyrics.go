@@ -14,6 +14,7 @@ var (
 	reQRCLine      = regexp.MustCompile(`^\[(\d+),(\d+)\](.*)$`)
 	reQRCContent   = regexp.MustCompile(`(?s)<Lyric_1[^>]*LyricContent="(.*?)"\s*/>`)
 	reQRCWord      = regexp.MustCompile(`(?:\[\d+,\d+\])?([^()]*?)\((\d+),(\d+)\)`)
+	rePlainLrcLine = regexp.MustCompile(`^((?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+)\s*(.*)$`)
 	lyricTagsOrder = []string{"ti", "ar", "al", "by", "offset"}
 )
 
@@ -58,7 +59,9 @@ func parseQRC(raw string) (map[string]string, []lyricLine) {
 		end := start + int(jint(m[2]))
 		content := m[3]
 		var words []lyricWord
+		hadTimingMarker := false
 		for _, wm := range reQRCWord.FindAllStringSubmatch(content, -1) {
+			hadTimingMarker = true
 			wordStart := int(jint(wm[2]))
 			wordEnd := wordStart + int(jint(wm[3]))
 			if wm[1] == "" || wm[1] == "\r" {
@@ -70,7 +73,9 @@ func parseQRC(raw string) (map[string]string, []lyricLine) {
 				text:  wm[1],
 			})
 		}
-		if len(words) == 0 && content != "" {
+		// 纯时间标记（如罗马音前奏的 `[0,529](496,33)`）没有文字，不能把整段
+		// 标记文本当成歌词；否则会被 mappedIndex 误挂到原词行上。
+		if len(words) == 0 && content != "" && !hadTimingMarker {
 			words = []lyricWord{{
 				start: lyricPoint{ms: start, ok: true},
 				end:   lyricPoint{ms: end, ok: true},
@@ -213,6 +218,44 @@ func lineHasText(line lyricLine) bool {
 		}
 	}
 	return false
+}
+
+func linesHaveText(lines []lyricLine) bool {
+	for _, line := range lines {
+		if lineHasText(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// parsePlainLrcTranslation 解析 QQ 翻译字段解密后的普通 LRC。
+//
+// QQ 的 `trans` 虽然和 `lyric` 一起从 GetPlayLyricInfo 返回，但它是整句 LRC
+// （`[00:01.54]如果只是一场梦`），不是 `[start,dur]字(start,dur)` 的 QRC；
+// 里面还会带 `[kana:...]` 读音标签和无翻译行的 `//` 占位，后者要丢掉，
+// 否则客户端会把 `//` 当成一行翻译显示。
+func parsePlainLrcTranslation(raw string) string {
+	if m := reQRCContent.FindStringSubmatch(raw); m != nil {
+		raw = html.UnescapeString(m[1])
+	}
+	var out []string
+	for _, rawLine := range strings.Split(raw, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || reLyricTag.MatchString(line) {
+			continue
+		}
+		m := rePlainLrcLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		text := strings.TrimSpace(m[2])
+		if text == "" || strings.Trim(text, "/ ") == "" {
+			continue
+		}
+		out = append(out, m[1]+text)
+	}
+	return strings.Join(out, "\n")
 }
 
 func formatLrcTime(ms int) string {

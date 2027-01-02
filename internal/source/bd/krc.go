@@ -85,6 +85,10 @@ func convertLrcxToKrc(content string) string {
 		if !krcWordTagRe.MatchString(body) {
 			continue
 		}
+		// 全 <0,0> 的行是双语 LRCX 的译文占位行，不能当成原词的逐字行。
+		if isZeroLrcxWordTags(body) {
+			continue
+		}
 		maxEnd := int64(0)
 		krcBody := krcWordTagRe.ReplaceAllStringFunc(body, func(tag string) string {
 			sub := krcWordTagRe.FindStringSubmatch(tag)
