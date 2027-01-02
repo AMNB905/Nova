@@ -106,6 +106,10 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			return decodeLatest(raw)
 		})
 	case "list":
+		if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("scope")), "movie") {
+			s.writeMovieHot(w, r)
+			return
+		}
 		q := url.Values{}
 		for _, k := range []string{"type", "lang", "year", "genre", "mark", "skip"} {
 			if v := strings.TrimSpace(r.URL.Query().Get(k)); v != "" {
@@ -123,6 +127,10 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			return decodeBangumiList(raw)
 		})
 	case "search":
+		if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("scope")), "movie") {
+			s.writeMovieSearch(w, r)
+			return
+		}
 		kw := strings.TrimSpace(r.URL.Query().Get("keyword"))
 		if kw == "" {
 			httpx.OK0(w, BangumiList{Data: []BangumiListItem{}})
@@ -136,6 +144,10 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			return decodeBangumiList(raw)
 		})
+	case "movies/hot":
+		s.writeMovieHot(w, r)
+	case "movies/search":
+		s.writeMovieSearch(w, r)
 	case "trends":
 		s.passthrough(w, r, "trends", "/bangumi/search_trends", nil, 30*time.Minute)
 	case "autocomplete":
@@ -154,11 +166,57 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	case "calendar":
 		s.passthrough(w, r, "calendar", "/bangumi/calendar", nil, time.Hour)
 	default:
+		if strings.HasPrefix(sub, "movies/") {
+			s.serveMovies(w, r, strings.TrimPrefix(sub, "movies/"))
+			return
+		}
 		if !strings.HasPrefix(sub, "bangumi/") {
 			httpx.Fail(w, http.StatusNotFound, "unknown endpoint")
 			return
 		}
 		s.serveBangumi(w, r, strings.TrimPrefix(sub, "bangumi/"))
+	}
+}
+
+// serveMovies 提供显式的电影接口：
+//
+//	GET /ac/api/movies/hot?page=1
+//	GET /ac/api/movies/search?keyword=...
+//	GET /ac/api/movies/detail/{id}
+//	GET /ac/api/movies/episodes/{id}
+//	GET /ac/api/movies/vod/{id}
+func (s *server) serveMovies(w http.ResponseWriter, r *http.Request, rest string) {
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 {
+		httpx.Fail(w, http.StatusNotFound, "unknown endpoint")
+		return
+	}
+	if parts[0] == "hot" && len(parts) == 1 {
+		s.writeMovieHot(w, r)
+		return
+	}
+	if parts[0] == "search" && len(parts) == 1 {
+		s.writeMovieSearch(w, r)
+		return
+	}
+	if len(parts) != 2 {
+		httpx.Fail(w, http.StatusNotFound, "unknown endpoint")
+		return
+	}
+	id, err := strconv.Atoi(parts[1])
+	if err != nil || !isMovieID(id) {
+		httpx.Fail(w, http.StatusBadRequest, "无效的影片 id")
+		return
+	}
+	switch parts[0] {
+	case "detail":
+		s.writeMovieDetail(w, r, id)
+	case "episodes":
+		s.writeMovieEpisodes(w, r, id)
+	case "vod":
+		s.writeMovieVod(w, r, id)
+	default:
+		httpx.Fail(w, http.StatusNotFound, "unknown endpoint")
 	}
 }
 
@@ -171,6 +229,10 @@ func (s *server) serveBangumi(w http.ResponseWriter, r *http.Request, rest strin
 	id, err := strconv.Atoi(parts[0])
 	if err != nil || id <= 0 {
 		httpx.Fail(w, http.StatusBadRequest, "无效的番剧 id")
+		return
+	}
+	if isMovieID(id) {
+		s.serveMovieBangumi(w, r, id, parts)
 		return
 	}
 	idStr := strconv.Itoa(id)
