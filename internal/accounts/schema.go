@@ -54,6 +54,22 @@ func EnsureSchema(ctx context.Context, db *sql.DB) error {
 			}
 		}
 	}
+	// 回忆坐标（0.9.28）：听歌统计桶补播放次数与首次播放时刻，老库幂等加列。
+	for _, col := range []struct{ name, ddl string }{
+		{"play_count", "INT NOT NULL DEFAULT 0"},
+		{"first_played_at", "BIGINT NOT NULL DEFAULT 0"},
+	} {
+		var exists int
+		if err := db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM information_schema.columns
+			 WHERE table_schema = DATABASE() AND table_name = 'listen_stats' AND column_name = ?`, col.name,
+		).Scan(&exists); err == nil && exists == 0 {
+			if _, err := db.ExecContext(ctx,
+				`ALTER TABLE listen_stats ADD COLUMN `+col.name+` `+col.ddl); err != nil {
+				return fmt.Errorf("accounts schema: add listen_stats.%s: %w", col.name, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -289,6 +305,8 @@ var schemaStatements = []string{
 		cover_url VARCHAR(1024) NOT NULL DEFAULT '',
 		duration_ms BIGINT NOT NULL DEFAULT 0,
 		last_played_at BIGINT NOT NULL DEFAULT 0,
+		play_count INT NOT NULL DEFAULT 0,
+		first_played_at BIGINT NOT NULL DEFAULT 0,
 		PRIMARY KEY (uid, day_key, hour, song_key),
 		KEY idx_listen_stats_uid_day (uid, day_key)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,

@@ -184,6 +184,8 @@ func (h *handler) routes() map[string]http.HandlerFunc {
 		// 听歌统计明细云端备份（重装/换机登录后恢复）
 		"listen-stats":        h.handleListeningStatsList,
 		"listen-stats-upload": h.handleListeningStatsUpload,
+		// 回忆坐标：单曲首次播放 / 累计次数 / 常听时段 / 红心时间等云端备份
+		"song-memory": h.handleSongMemory,
 
 		// listen together（移植自 Node listen.js）
 		"listen-create":        h.listenCreate,
