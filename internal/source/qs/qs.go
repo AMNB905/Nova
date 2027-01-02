@@ -89,6 +89,8 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 	mux.HandleFunc("/qs/api/artist/page", c.handleArtistPage)
 	mux.HandleFunc("/qs/api/artist/songs", c.handleArtistSongs)
 	mux.HandleFunc("/qs/api/artist/albums", c.handleArtistAlbums)
+	mux.HandleFunc("/qs/api/rank/list", c.handleRankList)
+	mux.HandleFunc("/qs/api/rank/songs", c.handleRankSongs)
 	mux.HandleFunc("/qs/api/stream", c.handleStream)
 	mux.HandleFunc("/qs/api/", handleNotFound)
 }

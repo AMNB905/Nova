@@ -36,6 +36,31 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 	h := &handlers{d: d}
 
 	mux.HandleFunc("/sy/notice.json", h.notice)
+	// 新客户端排行榜统一接口（完整榜单目录 + 榜单歌曲，带名次/涨跌信息）。
+	mux.HandleFunc("/qq/api/rank/list", func(w http.ResponseWriter, r *http.Request) {
+		if !h.guard(w, r, "sy") {
+			return
+		}
+		h.qqRankList(w, r)
+	})
+	mux.HandleFunc("/qq/api/rank/songs", func(w http.ResponseWriter, r *http.Request) {
+		if !h.guard(w, r, "sy") {
+			return
+		}
+		h.qqRankSongs(w, r)
+	})
+	mux.HandleFunc("/wy/api/rank/list", func(w http.ResponseWriter, r *http.Request) {
+		if !h.guard(w, r, "sy") {
+			return
+		}
+		h.wyRankList(w, r)
+	})
+	mux.HandleFunc("/wy/api/rank/songs", func(w http.ResponseWriter, r *http.Request) {
+		if !h.guard(w, r, "sy") {
+			return
+		}
+		h.wyRankSongs(w, r)
+	})
 	// .htaccess / router.php deny these paths.
 	mux.HandleFunc("/sy/config.php", h.forbidden)
 	mux.HandleFunc("/sy/tests/", h.forbidden)

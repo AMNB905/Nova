@@ -43,6 +43,8 @@ var bdCacheableModuleResults = map[string]bool{
 	"/api/album/songs":     true,
 	"/api/playlist/public": true,
 	"/api/playlist/songs":  true,
+	"/api/rank/list":       true,
+	"/api/rank/songs":      true,
 }
 
 func bdCacheableModuleResult(method, p string) bool {

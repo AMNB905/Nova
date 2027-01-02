@@ -519,6 +519,14 @@ func (s *service) routeModule(w http.ResponseWriter, r *http.Request, p string, 
 		s.handleClimax(w, r, creds)
 		return true
 
+	case "/api/rank/list":
+		s.handleRankList(w, r, creds)
+		return true
+
+	case "/api/rank/songs":
+		s.handleRankSongs(w, r, creds)
+		return true
+
 	case "/api/search/songs":
 		if !bdRequireMethod(w, r, http.MethodGet) {
 			return true
