@@ -27,6 +27,7 @@ var kgCacheableResults = map[string]bool{
 	"/api/playlist/songs":      true,
 	"/api/lyrics":              true,
 	"/api/climax":              true,
+	"/api/encyclopedia":        true,
 	"/api/rank/list":           true,
 	"/api/rank/info":           true,
 	"/api/rank/song":           true,

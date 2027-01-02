@@ -269,6 +269,9 @@ func (s *service) serveAPI(w http.ResponseWriter, r *http.Request, p string) {
 	case "/api/climax":
 		s.handleClimax(w, r)
 		return
+	case "/api/encyclopedia":
+		s.handleEncyclopedia(w, r)
+		return
 	case "/api/session":
 		if r.Method != http.MethodGet {
 			httpx.Fail(w, 405, "GET only")

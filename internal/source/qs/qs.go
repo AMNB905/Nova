@@ -84,6 +84,11 @@ func Register(mux *http.ServeMux, d *deps.Deps) {
 	mux.HandleFunc("/qs/api/url", c.handleURL)
 	mux.HandleFunc("/qs/api/lyric", c.handleLyric)
 	mux.HandleFunc("/qs/api/climax", c.handleClimax)
+	mux.HandleFunc("/qs/api/encyclopedia", c.handleEncyclopedia)
+	mux.HandleFunc("/qs/api/artist/search", c.handleArtistSearch)
+	mux.HandleFunc("/qs/api/artist/page", c.handleArtistPage)
+	mux.HandleFunc("/qs/api/artist/songs", c.handleArtistSongs)
+	mux.HandleFunc("/qs/api/artist/albums", c.handleArtistAlbums)
 	mux.HandleFunc("/qs/api/stream", c.handleStream)
 	mux.HandleFunc("/qs/api/", handleNotFound)
 }

@@ -38,6 +38,7 @@ type EncyclopediaSimilarSong struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Artist   string `json:"artist"`
+	Album    string `json:"album,omitempty"`
 	Cover    string `json:"cover,omitempty"`
 	Duration int64  `json:"duration_ms,omitempty"`
 }

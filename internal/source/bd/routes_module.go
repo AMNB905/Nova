@@ -494,6 +494,27 @@ func (s *service) routeModule(w http.ResponseWriter, r *http.Request, p string, 
 		httpx.OK200(w, song)
 		return true
 
+	case "/api/encyclopedia":
+		if !bdRequireMethod(w, r, http.MethodGet) {
+			return true
+		}
+		musicID := strings.TrimSpace(firstNonEmpty(q.Get("musicId"), q.Get("id")))
+		if musicID == "" {
+			httpx.Fail(w, 400, "缺少 musicId")
+			return true
+		}
+		if !positiveDigits(musicID) {
+			httpx.Fail(w, 400, "musicId 格式不正确")
+			return true
+		}
+		out, err := s.encyclopedia(ctx, creds, musicID)
+		if err != nil {
+			bdFail(w, err)
+			return true
+		}
+		httpx.OK200(w, out)
+		return true
+
 	case "/api/climax":
 		s.handleClimax(w, r, creds)
 		return true

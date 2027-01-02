@@ -31,6 +31,7 @@ func (s *service) serveResult(w http.ResponseWriter, r *http.Request, endpoint s
 var bdCacheableModuleResults = map[string]bool{
 	"/api/song/info":       true,
 	"/api/climax":          true,
+	"/api/encyclopedia":    true,
 	"/api/search/songs":    true,
 	"/api/artist/search":   true,
 	"/api/album/search":    true,

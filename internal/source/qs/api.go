@@ -250,9 +250,27 @@ var (
 // search mirrors QishuiApi::search: up to 3 pages, aggregated & de-duped by
 // cursor, truncated to limit.
 func (c *client) search(ctx context.Context, keyword string, limit int) ([]trackItem, error) {
-	tracks := make([]trackItem, 0, limit)
+	raw, err := c.searchRawTracks(ctx, keyword, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > limit {
+		raw = raw[:limit]
+	}
+	tracks := make([]trackItem, 0, len(raw))
+	for _, t := range raw {
+		tracks = append(tracks, c.toTrack(t))
+	}
+	return tracks, nil
+}
+
+// searchRawTracks returns raw track objects from up to 3 search pages. want > 0
+// stops early once enough unique tracks have been collected.
+func (c *client) searchRawTracks(ctx context.Context, keyword string, want int) ([]map[string]any, error) {
+	tracks := make([]map[string]any, 0, 16)
+	seen := map[string]bool{}
 	cursor := "0"
-	for page := 0; page < 3 && len(tracks) < limit; page++ {
+	for page := 0; page < 3 && (want <= 0 || len(tracks) < want); page++ {
 		params := withParams(c.pcParams(),
 			qsParam{"q", keyword},
 			qsParam{"cursor", cursor},
@@ -302,7 +320,14 @@ func (c *client) search(ctx context.Context, keyword string, limit int) ([]track
 				if !ok {
 					continue
 				}
-				tracks = append(tracks, c.toTrack(t))
+				id := jsonValueString(t["id"])
+				if id != "" && seen[id] {
+					continue
+				}
+				if id != "" {
+					seen[id] = true
+				}
+				tracks = append(tracks, t)
 				got = true
 			}
 		}
@@ -310,9 +335,6 @@ func (c *client) search(ctx context.Context, keyword string, limit int) ([]track
 			break
 		}
 		cursor = next
-	}
-	if len(tracks) > limit {
-		tracks = tracks[:limit]
 	}
 	return tracks, nil
 }
